@@ -162,8 +162,9 @@ async function processUserMessage(userText) {
   // de tool calls, a mensagem do usuario volta na reabertura em vez de sumir
   saveHistory();
 
-  // Loop de tool calls — sem teto de iteracoes; o usuario para pelo botao Parar
+  // Loop de tool calls — teto de 50 iteracoes para evitar loop infinito mesmo sem cancelar
   let iteration = 0;
+  const MAX_ITERATIONS = 50;
   cancelRequested = false;
   const provider = providerSelect.value;
   // ponytail: guard contra loop — se o modelo repetir as mesmas tool calls, ele travou
@@ -172,6 +173,10 @@ async function processUserMessage(userText) {
   while (true) {
     if (cancelRequested) {
       addMessage('error', 'Interrompido pelo usuario.');
+      break;
+    }
+    if (iteration >= MAX_ITERATIONS) {
+      addMessage('error', 'Limite de 50 iteracoes atingido. O modelo pode estar em loop — reformule o pedido.');
       break;
     }
     iteration++;
