@@ -15,7 +15,7 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 1. Abra `chrome://extensions/`
 2. Ative "Modo do desenvolvedor" (canto superior direito)
 3. Clique em "Carregar sem compactacao"
-4. Selecione a pasta `extensao-ai-sidebar`
+4. Selecione a pasta `SideAgent`
 
 ## Uso
 
