@@ -1,0 +1,7 @@
+# Junk de SO / editor
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Ferramentas locais
+.cxpak/

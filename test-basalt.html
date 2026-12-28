@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Teste Basalt</title></head>
+<body>
+<h1>Teste de conexao com Basalt</h1>
+<div id="output" style="white-space: pre-wrap; font-family: monospace;"></div>
+<script>
+// Simula TOOLS do ollama.js
+const TOOLS = [{
+  type: 'function',
+  function: {
+    name: 'get_page_context',
+    description: 'Retorna contexto da pagina atual',
+    parameters: { type: 'object', properties: {} }
+  }
+}];
+
+const BASALT_HOST = 'http://127.0.0.1:8090';
+const BASALT_TOKEN = 'basalt';
+
+function anthropicTools(tools) {
+  return tools.map(t => ({
+    name: t.function.name,
+    description: t.function.description,
+    input_schema: t.function.parameters,
+  }));
+}
+
+function toAnthropicMessages(messages) {
+  const result = [];
+  let systemText = '';
+  for (const msg of messages) {
+    if (msg.role === 'system') {
+      systemText += (systemText ? '\n' : '') + msg.content;
+      continue;
+    }
+    if (msg.role === 'user') {
+      result.push({ role: 'user', content: msg.content });
+      continue;
+    }
+    if (msg.role === 'assistant') {
+      const blocks = [];
+      if (msg.content) blocks.push({ type: 'text', text: msg.content });
+      if (msg.tool_calls) {
+        for (const tc of msg.tool_calls) {
+          blocks.push({
+            type: 'tool_use',
+            id: tc.id,
+            name: tc.function.name,
+            input: typeof tc.function.arguments === 'string' ? JSON.parse(tc.function.arguments) : (tc.function.arguments || {})
+          });
+        }
+      }
+      result.push({ role: 'assistant', content: blocks });
+      continue;
+    }
+    if (msg.role === 'tool') {
+      result.push({
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: msg.tool_call_id, content: msg.content }]
+      });
+      continue;
+    }
+  }
+  return { system: systemText, messages: result };
+}
+
+async function checkBasaltHealth() {
+  try {
+    const res = await fetch(`${BASALT_HOST}/v1/models`, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return { ok: true, models: (data.data || []).map(m => m.id) };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+async function callBasalt(messages, model) {
+  const { system, messages: converted } = toAnthropicMessages(messages);
+  const body = {
+    model,
+    messages: converted,
+    tools: anthropicTools(TOOLS),
+    system,
+    max_tokens: 4096
+  };
+  
+  const res = await fetch(`${BASALT_HOST}/v1/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': BASALT_TOKEN,
+      'anthropic-version': '2023-06-01'
+    },
+    body: JSON.stringify(body)
+  });
+  
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Basalt error ${res.status}: ${text}`);
+  }
+  
+  const data = await res.json();
+  const msg = { role: 'assistant', content: '' };
+  for (const block of data.content || []) {
+    if (block.type === 'text') {
+      msg.content += block.text;
+    } else if (block.type === 'tool_use') {
+      if (!msg.tool_calls) msg.tool_calls = [];
+      msg.tool_calls.push({
+        id: block.id,
+        type: 'function',
+        function: {
+          name: block.name,
+          arguments: JSON.stringify(block.input)
+        }
+      });
+    }
+  }
+  return { message: msg };
+}
+
+async function test() {
+  const output = document.getElementById('output');
+  output.textContent = 'Testando conexao...\n\n';
+  
+  // 1. Health check
+  output.textContent += '[1] Health check...\n';
+  const health = await checkBasaltHealth();
+  if (!health.ok) {
+    output.textContent += `ERRO: ${health.error}\n\nVerifique se o Basalt esta rodando em ${BASALT_HOST}`;
+    return;
+  }
+  output.textContent += `OK: ${health.models.length} modelo(s) disponivel(is)\n`;
+  output.textContent += `Modelos: ${health.models.join(', ')}\n\n`;
+  
+  // 2. Chamada com tool
+  output.textContent += '[2] Teste de chamada com tool...\n';
+  const model = health.models[0];
+  const messages = [
+    { role: 'system', content: 'Voce e um assistente util.' },
+    { role: 'user', content: 'Qual e o contexto da pagina?' }
+  ];
+  
+  try {
+    const response = await callBasalt(messages, model);
+    output.textContent += `Modelo: ${model}\n`;
+    output.textContent += `Resposta: ${response.message.content || '(sem texto)'}\n`;
+    if (response.message.tool_calls) {
+      output.textContent += `Tool calls: ${response.message.tool_calls.length}\n`;
+      response.message.tool_calls.forEach(tc => {
+        output.textContent += `  - ${tc.function.name}(${tc.function.arguments})\n`;
+      });
+    }
+    output.textContent += '\nSUCESSO: Basalt funcionando!';
+  } catch (e) {
+    output.textContent += `ERRO na chamada: ${e.message}\n`;
+    if (e.message.includes('404') || e.message.includes('not found')) {
+      output.textContent += '\nPossivel problema: modelo nao encontrado ou endpoint incorreto';
+    }
+  }
+}
+
+test();
+</script>
+</body>
+</html>

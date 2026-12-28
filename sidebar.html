@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Sidebar Agent</title>
+  <link rel="stylesheet" href="sidebar.css">
+</head>
+<body>
+  <div id="app">
+    <header id="header">
+      <div id="header-info">
+        <span id="page-indicator">Nenhuma pagina conectada</span>
+        <select id="provider-select" title="Provider">
+          <option value="basalt">Basalt</option>
+          <option value="ollama">Ollama</option>
+        </select>
+        <select id="model-select" title="Modelo">
+          <option value="">Carregando...</option>
+        </select>
+      </div>
+      <button id="refresh-context" title="Atualizar contexto da pagina">&#x21bb;</button>
+    </header>
+
+    <div id="chat"></div>
+
+    <div id="input-area">
+      <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1"></textarea>
+      <button id="send-btn" title="Enviar">&#x27A4;</button>
+    </div>
+
+    <div id="status-bar">
+      <span id="status-text">Pronto</span>
+    </div>
+  </div>
+
+  <script src="ollama.js"></script>
+  <script src="basalt.js"></script>
+  <script src="sidebar.js"></script>
+</body>
+</html>
