@@ -1,4 +1,4 @@
-# Extensao AI Sidebar - Agente para Manipulacao de Paginas
+# SideAgent - Agente para Manipulacao de Paginas
 
 Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipular elementos da pagina atual.
 
