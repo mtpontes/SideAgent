@@ -39,7 +39,7 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 O agente pode usar as seguintes ferramentas:
 
 - **get_page_context()**: Retorna URL, titulo, HTML da pagina
-- **execute_script({code})**: Executa JavaScript arbitrario na pagina
+- **execute_script({code})**: Executa JavaScript arbitrario na pagina. Em paginas com CSP restritivo (que bloqueiam `eval`), o codigo e executado via `chrome.userScripts` no mundo USER_SCRIPT, isento do CSP da pagina — requer Chrome 135+; no Chrome 138+ ative uma vez "Permitir user scripts" (Allow user scripts) na pagina de detalhes da extensao em `chrome://extensions`. Sem a API disponivel, cai no eval local (que falha onde o CSP bloqueia).
 - **click({selector})**: Clica em um elemento CSS selector
 - **type({selector, text, submit})**: Digita em um campo de input
 - **extract_text({selector})**: Extrai texto de um elemento
@@ -87,8 +87,101 @@ Abra `test-basalt.html` no navegador para verificar se o Basalt esta acessivel e
 
 Nenhuma build step - vanilla JS puro. Edite os arquivos e recarregue a extensao.
 
+## Permissões do manifest
+
+- `activeTab`, `tabs` - identificar e consultar a aba ativa
+- `scripting` - injetar o content script sob demanda (`chrome.scripting.executeScript`)
+- `sidePanel` - abrir a sidebar ao clicar no icone da extensao
+- `storage` - persistir o historico do chat em `chrome.storage.local`
+- `userScripts` - executar codigo isento do CSP da pagina (ver "Desafios" abaixo)
+- `host_permissions`: `<all_urls>` para manipular qualquer site, mais
+  `http://localhost:11434/*` (Ollama) e `http://127.0.0.1:8090/*` (Basalt) para as chamadas de API
+
+## Configuração dos providers
+
+### Ollama
+
+- Servidor em `http://localhost:11434` (padrao do `ollama serve`)
+- Health check e lista de modelos via `GET /api/tags` (timeout de 3s)
+- Chat via `POST /api/chat` com `stream: false` e tools nativas (`tools` no corpo da requisicao)
+- Modelo preferido: `llama3.1` - se existir na lista, vem pre-selecionado
+- **Importante**: Configure `OLLAMA_ORIGINS="*"` (ou pelo menos `chrome-extension://*`) antes de iniciar o Ollama. Sem isso, a extensao recebe erro de CORS ao tentar chamar a API. No Windows: defina a variavel de ambiente antes de rodar `ollama serve` ou use `OLLAMA_ORIGINS="*" ollama serve` no terminal.
+
+### Basalt
+
+- API local em formato Anthropic: `http://127.0.0.1:8090`
+- Headers obrigatorios: `x-api-key: basalt` e `anthropic-version: 2023-06-01`
+- Health check via `GET /v1/models`; chat via `POST /v1/messages` com `max_tokens: 4096`
+- As mensagens do historico (formato OpenAI) sao convertidas para o formato Anthropic antes do envio
+
+## Desafios superados
+
+Detalhes chatos que apareceram no caminho e como foram resolvidos:
+
+### CSP da pagina bloqueava `eval`
+
+Paginas com Content-Security-Policy restritiva (GitHub, Google, etc.) bloqueiam
+`eval`, entao o `execute_script` falhava nos sites mais importantes. Solucao:
+executar o codigo no mundo `USER_SCRIPT` via `chrome.userScripts` (Chrome 135+),
+que e isento do CSP da pagina. O service worker configura esse mundo com
+`unsafe-eval` via `configureWorld` (so no mundo isolado, nunca na pagina).
+Aviso: no Chrome 138+ existe um toggle manual "Permitir user scripts" (Allow
+user scripts) na pagina de detalhes da extensao em `chrome://extensions` -
+sem ele a API fica `undefined`. Nesse caso o codigo cai no eval local e o erro
+retorna um motivo explicito dizendo para ativar o toggle, em vez de o usuario
+ver só a mensagem crua do CSP.
+
+### "Receiving end does not exist" apos recarregar a aba
+
+O content script morre quando a aba recarrega, e a primeira tool call seguinte
+falhava com erro fatal de mensagem. Solucao: a sidebar re-injeta o `content.js`
+antes de CADA chamada (`sendToPage`), e o content script tem um guard
+(`window.__aiSidebarInjected`) para nao registrar o listener duas vezes.
+A conexao se restabelece sozinha.
+
+### Historico de conversa nao sobrevivia a recarga
+
+Fechar a sidebar ou recarregar a extensao apagava o chat. Solucao: persistencia
+em `chrome.storage.local` (chave `chatHistory`, ultimas 100 mensagens), salvando
+ja na entrada de cada mensagem do usuario. Detalhe chato: se a extensao recarregar
+no MEIO do loop de tool calls, o historico salvo fica parcial (tool_use sem
+tool_result correspondente) e os providers rejeitam a requisicao. `restoreHistory`
+por isso remove mensagens orfas (assistant com tool_calls e tool results
+sem par) na restauracao.
+
+### API Anthropic exige tool_results agrupados
+
+O formato Anthropic proibe mensagens `tool` isoladas: todos os tool_results de
+um turno devem estar num unico user message com blocos `tool_result`. O
+`toAnthropicMessages` (basalt.js) agrupa mensagens tool consecutivas antes do
+envio, e converte a resposta (ignorando blocos de thinking).
+
+### Modelo travando em loop
+
+Modelos pequenos as vezes repetem o mesmo batch de tool calls infinitamente.
+Guard em `sidebar.js`: se a assinatura do batch (nomes + argumentos) repetir a
+anterior, o loop para com mensagem pedindo para reformular o pedido. Nao ha
+teto de iteracoes - o botao de enviar vira PARAR enquanto o agente roda.
+
+### Contexto explodindo
+
+`get_page_context` em paginas complexas gerava 50k+ tokens e estourava o
+contexto do modelo. Solucao em duas camadas: o content script limita o que
+coleta (HTML 15k chars, texto 5k, max 80 elementos interativos, extract_text
+8k), e a sidebar trunca cada tool result em 3000 chars antes de entrar no
+historico.
+
+### Digitar em sites React/Vue
+
+`input.value = texto` nao dispara os eventos que frameworks escutam, e o campo
+ficava vazio para a pagina. Solucao: usar o setter nativo do prototype do input
+e disparar eventos `input` e `change` manualmente (trick do React).
+
 ## Notas
 
 - A extensao precisa de permissao para todas as URLs (`<all_urls>`) para funcionar em qualquer site
 - O agente pode executar JavaScript arbitrario - use apenas em sitios confiaveis
-- O historico de conversa e mantido em memoria (limpo ao fechar a sidebar)
+- O historico de conversa e persistido em `chrome.storage.local` (chave `chatHistory`,
+  ultimas 100 mensagens) e sobrevive a recarga da extensao e a fechar/abrir o painel
+- O modelo escolhido precisa suportar tool calling para o agente funcionar (ex.: llama3.1)
+- Em `chrome://` e paginas da web store a injecao e ignorada silenciosamente

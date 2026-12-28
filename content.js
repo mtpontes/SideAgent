@@ -14,7 +14,8 @@ const ACTIONS = {
         ref: `el_${i}`,
         tag: el.tagName.toLowerCase(),
         type: el.type || null,
-        text: (el.innerText || el.value || '').slice(0, 120),
+        // nunca envia valores de campos de senha ao LLM
+        text: (el.type === 'password' ? '' : (el.innerText || el.value || '')).slice(0, 120),
         placeholder: el.placeholder || null,
         ariaLabel: el.getAttribute('aria-label'),
         href: el.href || null,
@@ -38,12 +39,25 @@ const ACTIONS = {
   // ponytail: eval intencional — o usuario pediu "manipular o DOM como bem quiser".
   // O codigo roda no contexto da pagina do usuario, a pedido do usuario, em extensao
   // carregada manualmente pelo proprio usuario. Sem sandbox possivel mantendo esse poder.
-  execute_script({ code }) {
+  async execute_script({ code }) {
+    // ponytail: tenta primeiro o mundo USER_SCRIPT via background (isento do CSP
+    // da pagina); se a API nao estiver disponivel, cai no eval local de sempre.
+    // ponytail: se o fallback tambem falhar (CSP estrito), o motivo real do
+    // userScripts va junto no erro — sem isso o agente ve so "CSP bloqueou"
+    // e nunca sabe que o caminho certo esta desligado
+    let reason = null;
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'EXEC_SCRIPT', code });
+      if (resp && !resp.needFallback) return resp;
+      reason = resp?.error || resp?.reason || null;
+    } catch {
+      reason = 'background inacessivel';
+    }
     try {
       const result = eval(code);
       return { success: true, result: result !== undefined ? String(result).slice(0, 2000) : null };
     } catch (e) {
-      return { success: false, error: e.message };
+      return { success: false, error: reason ? `${e.message} [userScripts: ${reason}]` : e.message };
     }
   },
 
@@ -128,6 +142,12 @@ if (!window.__aiSidebarInjected) {
 
     try {
       const result = handler(params || {});
+      if (result instanceof Promise) {
+        // ponytail: execute_script e assincrono agora (delega ao background);
+        // as demais acoes continuam sincronas
+        result.then(sendResponse, (e) => sendResponse({ success: false, error: e.message }));
+        return true; // mantem o canal aberto para a resposta async
+      }
       sendResponse(result);
     } catch (e) {
       sendResponse({ success: false, error: e.message });

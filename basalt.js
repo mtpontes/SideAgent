@@ -48,15 +48,25 @@ function toAnthropicMessages(messages) {
     }
 
     if (msg.role === 'tool') {
-      // ponytail: resultado de tool como content block user
-      result.push({
-        role: 'user',
-        content: [{
+      // ponytail: agrupa tool_results consecutivos numa unica mensagem user
+      // (API Anthropic exige todos os tool_results de um turnoassistant juntos)
+      const lastMsg = result[result.length - 1];
+      if (lastMsg && lastMsg.role === 'user' && Array.isArray(lastMsg.content) && lastMsg.content[0]?.type === 'tool_result') {
+        lastMsg.content.push({
           type: 'tool_result',
           tool_use_id: msg.tool_call_id,
           content: msg.content,
-        }],
-      });
+        });
+      } else {
+        result.push({
+          role: 'user',
+          content: [{
+            type: 'tool_result',
+            tool_use_id: msg.tool_call_id,
+            content: msg.content,
+          }],
+        });
+      }
       continue;
     }
   }
