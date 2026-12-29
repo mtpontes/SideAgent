@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runAgentLoop } from '../src/sidebar/agent.js';
+import { runAgentLoop, isHighRiskToolCall } from '../src/sidebar/agent.js';
 import { LIMITS } from '../src/shared/constants.js';
 
 function collectHooks() {
@@ -376,4 +376,40 @@ test('get_script usa limite maior de resultado que tools comuns', async () => {
   const toolMsg = history.find((m) => m.role === 'tool');
   assert.equal(toolMsg.content.includes('... [truncado]'), false);
   assert.equal(toolMsg.content.length > 5000, true);
+});
+
+test('permissoes automaticas ignoram confirmacao apenas para as tools liberadas', async () => {
+  const call = (name, args = '{}') => ({ function: { name, arguments: args } });
+  assert.equal(isHighRiskToolCall(call('execute_script')), true);
+  assert.equal(isHighRiskToolCall(call('execute_script'), { allowAutoExecute: true }), false);
+  assert.equal(isHighRiskToolCall(call('create_script'), { allowAutoExecute: true }), true);
+  assert.equal(isHighRiskToolCall(call('create_script'), { allowAutoSaveScripts: true }), false);
+  assert.equal(isHighRiskToolCall(call('update_script'), { allowAutoSaveScripts: true }), false);
+  assert.equal(isHighRiskToolCall(call('apply_update'), { allowAutoSaveScripts: true }), false);
+  assert.equal(isHighRiskToolCall(call('delete_script'), { allowAutoSaveScripts: true }), true);
+  assert.equal(isHighRiskToolCall(call('toggle_script'), { allowAutoSaveScripts: true }), true);
+  assert.equal(isHighRiskToolCall(call('click'), { allowAutoExecute: true, allowAutoSaveScripts: true }), true);
+
+  let step = 0;
+  let confirmed = 0;
+  let executed = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return toolCallResponse('c1', 'execute_script', '{"code":"1"}');
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  await runAgentLoop({
+    provider,
+    model: 'm',
+    history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => { executed++; return { success: true }; },
+    isCancelled: () => false,
+    permissions: { allowAutoExecute: true },
+    confirmAction: async () => { confirmed++; return true; },
+  });
+  assert.equal(confirmed, 0);
+  assert.equal(executed, 1);
 });

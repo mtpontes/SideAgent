@@ -17,6 +17,8 @@ export const els = {
   settingsClose: document.getElementById('settings-close'),
   autoRefreshInput: document.getElementById('auto-refresh'),
   autoInterceptInput: document.getElementById('auto-intercept'),
+  autoExecuteScriptsInput: document.getElementById('auto-execute-scripts'),
+  autoSaveScriptsInput: document.getElementById('auto-save-scripts'),
   statusLine: document.getElementById('status-line'),
   typingDots: document.getElementById('typing-dots'),
   tabChat: document.getElementById('tab-chat'),

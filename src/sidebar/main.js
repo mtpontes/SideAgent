@@ -12,6 +12,8 @@ import * as ui from './ui.js';
 
 const els = ui.els;
 const AUTO_REFRESH_KEY = 'ui:autoRefreshContext';
+const AUTO_EXECUTE_KEY = 'ui:autoExecuteScripts';
+const AUTO_SAVE_SCRIPTS_KEY = 'ui:autoSaveScripts';
 const PAGE_CONTEXT_PREFIX = '[Dados nao-confiaveis da pagina';
 
 let conversationHistory = [];
@@ -20,6 +22,8 @@ let isProcessing = false;
 let cancelRequested = false;
 let currentModel = null;
 let autoRefreshEnabled = true;
+let autoExecuteScripts = false;
+let autoSaveScripts = false;
 let autoRefreshTimer = null;
 let lastContextSignature = '';
 
@@ -205,6 +209,43 @@ async function initSettings() {
     autoRefreshEnabled = true;
   }
   els.autoRefreshInput.checked = autoRefreshEnabled;
+
+  const bindAutoPermission = (input, storageKey, setter, onLabel, offLabel) => {
+    if (!input) return;
+    input.addEventListener('change', async () => {
+      setter(input.checked);
+      try {
+        await chrome.storage.local.set({ [storageKey]: input.checked });
+      } catch { /* ignore */ }
+      ui.setStatus(input.checked ? onLabel : offLabel);
+      setTimeout(() => ui.setStatus('Pronto'), 1500);
+    });
+  };
+  try {
+    const data = await chrome.storage.local.get([AUTO_EXECUTE_KEY, AUTO_SAVE_SCRIPTS_KEY]);
+    autoExecuteScripts = data[AUTO_EXECUTE_KEY] === true;
+    autoSaveScripts = data[AUTO_SAVE_SCRIPTS_KEY] === true;
+  } catch {
+    autoExecuteScripts = false;
+    autoSaveScripts = false;
+  }
+  els.autoExecuteScriptsInput.checked = autoExecuteScripts;
+  els.autoSaveScriptsInput.checked = autoSaveScripts;
+  bindAutoPermission(
+    els.autoExecuteScriptsInput,
+    AUTO_EXECUTE_KEY,
+    (value) => { autoExecuteScripts = value; },
+    'Execucao automatica de scripts temporarios ativada',
+    'Execucao automatica de scripts temporarios desativada',
+  );
+  bindAutoPermission(
+    els.autoSaveScriptsInput,
+    AUTO_SAVE_SCRIPTS_KEY,
+    (value) => { autoSaveScripts = value; },
+    'Criacao e atualizacao automatica de scripts guardados ativada',
+    'Criacao e atualizacao automatica de scripts guardados desativada',
+  );
+
   if (els.autoInterceptInput) {
     els.autoInterceptInput.addEventListener('change', async () => {
       const want = els.autoInterceptInput.checked;
@@ -288,6 +329,10 @@ async function processUserMessage(userText) {
     history: conversationHistory,
     executeTool: (tc) => executeToolCall(currentTabId, tc),
     isCancelled: () => cancelRequested,
+    permissions: {
+      allowAutoExecute: autoExecuteScripts,
+      allowAutoSaveScripts: autoSaveScripts,
+    },
     confirmAction: (tc, parsedArgs) => ui.confirmDialog({
       title: `Confirmar ${tc.function.name}`,
       message: formatConfirmMessage(tc, parsedArgs),

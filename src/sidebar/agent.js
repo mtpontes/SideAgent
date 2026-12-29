@@ -13,8 +13,13 @@ const HIGH_RISK_TOOLS = new Set([
   'apply_update',
 ]);
 
-export function isHighRiskToolCall(toolCall) {
+// Scripts guardados que podem ser criados/atualizados sem confirmacao quando liberado.
+const AUTO_SAVE_SCRIPT_TOOLS = new Set(['create_script', 'update_script', 'apply_update']);
+
+export function isHighRiskToolCall(toolCall, permissions = {}) {
   const name = toolCall?.function?.name;
+  if (name === 'execute_script' && permissions.allowAutoExecute) return false;
+  if (AUTO_SAVE_SCRIPT_TOOLS.has(name) && permissions.allowAutoSaveScripts) return false;
   if (HIGH_RISK_TOOLS.has(name)) return true;
   if (name === 'type') {
     let args = toolCall.function.arguments;
@@ -33,6 +38,7 @@ export async function runAgentLoop({
   executeTool,
   isCancelled,
   confirmAction,
+  permissions = {},
   hooks = {},
 }) {
   const {
@@ -83,7 +89,7 @@ export async function runAgentLoop({
           const parsedArgs = typeof args === 'string' ? JSON.parse(args) : (args || {});
           onToolCall(`> ${name}(${JSON.stringify(parsedArgs)})`);
 
-          if (confirmAction && isHighRiskToolCall(tc)) {
+          if (confirmAction && isHighRiskToolCall(tc, permissions)) {
             const approved = await confirmAction(tc, parsedArgs);
             if (!approved) {
               // fecha os tool_calls pendentes com erro para manter o historico valido

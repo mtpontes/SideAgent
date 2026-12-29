@@ -99,8 +99,10 @@ Contraste conferido (texto/fundo, texto/surface, texto/raised >= 4.5:1; accent/o
 - Navegacao: `.tabs` / `.tab` (`.active`, segmentadas), `.menu-list` / `.menu-row`.
 - Header/settings: `.brand-row`, `.brand`, `.header-actions`, `.header-controls`,
   `.connection-dot` (`.is-online`/`.is-offline`), `.settings-panel`/`.settings-row`
-  (aberto pelo icone de engrenagem ao lado do refresh; tema + toggle de contexto
-  automatico `ui:autoRefreshContext`).
+  (aberto pelo icone de engrenagem ao lado do refresh; tema + toggles de contexto
+  automatico `ui:autoRefreshContext`, interceptacao `.user.js`, execucao automatica de
+  scripts temporarios `ui:autoExecuteScripts` e criacao/atualizacao automatica de scripts
+  guardados `ui:autoSaveScripts`).
 - Chat/status: mensagens do agente renderizam markdown minimo (blocos de codigo cercados,
   `.md-inline-code` e `strong` via `src/core/markdown.js`); sem rotulos de remetente; `.status-line` + `.typing-dots`
   acima do composer (oculto quando `Pronto`; animado em `Pensando/Parando/Carregando`);

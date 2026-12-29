@@ -269,7 +269,9 @@ Fase 3 (implementada em 2026-12-29): o agente ganhou as tools `get_scripts`, `ge
 `apply_update` e `get_script_logs` em `src/core/tools.js`, roteadas por
 `src/sidebar/userscript-tools.js` -> `US_CMD` (sem passar pelo content script). Mutacoes
 (`create/update/delete/toggle/apply_update`) sao de alto risco e passam por
-`confirmAction`/`ui.confirmDialog`; leitura (`get_scripts/get_script/check_update/
+`confirmAction`/`ui.confirmDialog` (exceto quando liberadas nas Configuracoes:
+`ui:autoExecuteScripts` cobre `execute_script` temporario e `ui:autoSaveScripts` cobre
+`create_script`/`update_script`/`apply_update`; default desligados); leitura (`get_scripts/get_script/check_update/
 get_script_logs`) e livre. `get_script`/`get_script_logs` usam limite de resultado maior
 (`MAX_SCRIPT_RESULT_CHARS = 12000`). `GM_log`/`GM.log` agora tambem envia `log` pelo
 transporte; o background guarda buffer em memoria por `tabId:scriptId` (100 eventos) e o
