@@ -251,3 +251,71 @@ test('erro de conexao usa provider.id na mensagem', async () => {
 
   assert.deepEqual(events.errors, ['Erro de conexao com ollama. Verifique se o servidor esta rodando.']);
 });
+
+test('confirmAction: acao de alto risco recusada nao executa e fecha tool call', async () => {
+  const calls = [];
+  const provider = {
+    id: 'fake',
+    async chat() {
+      calls.push('chat');
+      return toolCallResponse('call_1', 'execute_script', '{"code":"1+1"}');
+    },
+  };
+  const history = [{ role: 'user', content: 'roda' }];
+  const { events, hooks } = collectHooks();
+  let executed = 0;
+  let confirmArgs = null;
+
+  await runAgentLoop({
+    provider,
+    model: 'm',
+    history,
+    executeTool: async () => { executed++; return { success: true }; },
+    isCancelled: () => false,
+    confirmAction: async (tc, args) => { confirmArgs = { name: tc.function.name, args }; return false; },
+    hooks,
+  });
+
+  assert.equal(executed, 0);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(confirmArgs, { name: 'execute_script', args: { code: '1+1' } });
+  assert.deepEqual(events.errors, ['Acao cancelada pelo usuario.']);
+  const toolMsg = history.find((m) => m.role === 'tool');
+  assert.equal(toolMsg.tool_call_id, 'call_1');
+  assert.match(toolMsg.content, /cancelada pelo usuario/i);
+});
+
+test('confirmAction: so dispara para execute_script, click e type com submit', async () => {
+  const names = [];
+  const run = async (toolName, args) => {
+    let step = 0;
+    const provider = {
+      id: 'fake',
+      async chat() {
+        step++;
+        if (step === 1) return toolCallResponse('c1', toolName, args);
+        return { role: 'assistant', content: 'ok' };
+      },
+    };
+    names.length = 0;
+    await runAgentLoop({
+      provider,
+      model: 'm',
+      history: [{ role: 'user', content: 'x' }],
+      executeTool: async () => ({ success: true }),
+      isCancelled: () => false,
+      confirmAction: async (tc) => { names.push(tc.function.name); return true; },
+    });
+  };
+
+  await run('execute_script', '{"code":"1"}');
+  assert.deepEqual(names, ['execute_script']);
+  await run('click', '{"selector":"#a"}');
+  assert.deepEqual(names, ['click']);
+  await run('type', '{"selector":"#a","text":"x","submit":true}');
+  assert.deepEqual(names, ['type']);
+  await run('type', '{"selector":"#a","text":"x"}');
+  assert.deepEqual(names, []);
+  await run('get_page_context', '{}');
+  assert.deepEqual(names, []);
+});

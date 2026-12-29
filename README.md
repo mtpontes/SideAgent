@@ -79,12 +79,17 @@ Para verificar manualmente se o Basalt esta acessivel:
 - `manifest.json` - Manifesto da extensao (Manifest V3)
 - `src/sidebar/` - Interface e logica do chat: `sidebar.html`, `sidebar.css`,
   `main.js` (orquestracao), `ui.js` (DOM/render), `agent.js` (loop de tool calls),
-  `page.js` (injecao do content script, sendToPage, screenshot), `storage.js` (historico)
+  `page.js` (injecao do content script, sendToPage, screenshot), `storage.js` (historico),
+  `scripts-view.js` (aba Scripts: install/editor/valores/menus/updates)
+- `src/background/userscripts/` - gerenciador de userscripts (store, registry, bridge,
+  values, commands, installer, update, xhr offscreen/DNR, downloads, notifications);
+  `src/userscripts/runtime/` - companion/transportes estaticos; `src/offscreen/` - offscreen
+  document; `src/core/userscript-*.js` e `gm-shim.js` - logica pura dos userscripts
+- `src/content/content.js` - Content script (executa as acoes no DOM)
 - `src/providers/` - Registry (`index.js`) e adapters Ollama (`ollama.js`) e Basalt (`basalt.js`)
 - `src/core/` - Logica pura testavel: `tools.js` (TOOLS + SYSTEM_PROMPT),
   `anthropic.js` (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite)
 - `src/background/` - Service worker (`index.js`) e execucao via userScripts (`exec-script.js`)
-- `src/content/content.js` - Content script (executa as acoes no DOM)
 - `src/shared/constants.js` - Tipos de mensagem, caminho do content script, chaves e limites
 - `tests/` - Testes unitarios (`node --test`)
 - `ARCHITECTURE.md` - Definicao de arquitetura e regras para novas features

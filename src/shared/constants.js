@@ -5,6 +5,7 @@ export const MSG = {
   TO_PAGE: 'TO_PAGE',
   FROM_SIDEBAR: 'FROM_SIDEBAR',
   EXEC_SCRIPT: 'EXEC_SCRIPT',
+  US_CMD: 'US_CMD',
 };
 
 export const CONTENT_SCRIPT_PATH = 'src/content/content.js';

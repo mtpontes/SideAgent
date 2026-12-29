@@ -3,12 +3,26 @@
 import { SYSTEM_PROMPT } from '../core/tools.js';
 import { LIMITS } from '../shared/constants.js';
 
+export function isHighRiskToolCall(toolCall) {
+  const name = toolCall?.function?.name;
+  if (name === 'execute_script' || name === 'click') return true;
+  if (name === 'type') {
+    let args = toolCall.function.arguments;
+    if (typeof args === 'string') {
+      try { args = JSON.parse(args); } catch { args = null; }
+    }
+    return Boolean(args?.submit);
+  }
+  return false;
+}
+
 export async function runAgentLoop({
   provider,
   model,
   history,
   executeTool,
   isCancelled,
+  confirmAction,
   hooks = {},
 }) {
   const {
@@ -52,10 +66,29 @@ export async function runAgentLoop({
         }
         prevToolSig = sig;
 
-        for (const tc of msg.tool_calls) {
+        let cancelledByUser = false;
+        for (let i = 0; i < msg.tool_calls.length; i++) {
+          const tc = msg.tool_calls[i];
           const { name, arguments: args } = tc.function;
           const parsedArgs = typeof args === 'string' ? JSON.parse(args) : (args || {});
           onToolCall(`> ${name}(${JSON.stringify(parsedArgs)})`);
+
+          if (confirmAction && isHighRiskToolCall(tc)) {
+            const approved = await confirmAction(tc, parsedArgs);
+            if (!approved) {
+              // fecha os tool_calls pendentes com erro para manter o historico valido
+              for (let j = i; j < msg.tool_calls.length; j++) {
+                history.push({
+                  role: 'tool',
+                  tool_call_id: msg.tool_calls[j].id,
+                  content: JSON.stringify({ success: false, error: 'Acao cancelada pelo usuario' }),
+                });
+              }
+              onError('Acao cancelada pelo usuario.');
+              cancelledByUser = true;
+              break;
+            }
+          }
 
           const result = await executeTool(tc);
 
@@ -79,6 +112,7 @@ export async function runAgentLoop({
             });
           }
         }
+        if (cancelledByUser) break;
         // Continua o loop para o modelo processar os resultados
         continue;
       }

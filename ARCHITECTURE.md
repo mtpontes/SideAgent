@@ -247,3 +247,288 @@ content/execute_script
 - Sem lint/typecheck/CI; cobertura atual e unitaria de core + loop de agente.
 - Sem validacao visual automatizada no Chrome; o checklist manual de reload/validacao
   continua necessario para mudancas de manifest/background/content.
+
+## Fase 2 - Userscripts (arquitetura decidida em 2026-12-29)
+
+Decisoes fechadas a partir do review do discovery e do spike real no Chrome 159
+(`.artifacts/spike-results.md` e `.artifacts/discovery-closure.md`, nao versionados).
+
+Status (2026-12-29): etapas 1-4 implementadas. Modulos reais: `src/core/userscript-*`,
+`src/core/gm-shim.js`, `src/background/userscripts/{store,values,registry,bridge,commands,installer,update,xhr,downloads,notifications,offscreen}.js`,
+`src/userscripts/runtime/{companion,main-transport,user-script-transport,match-runtime}.js`,
+`src/offscreen/{offscreen.html,offscreen.js}` e `src/sidebar/scripts-view.js`. Chaves de
+storage reais: `us:registry`, `us:<id>:{meta,metaStr,code,requires,resources,values}`,
+`us:companionToken`. Testado no Chromium 159 (headless): install por URL/parse, MAIN e
+USER_SCRIPT, snapshot sincrono, persistencia entre abas, @require/@resource, XHR basico via
+offscreen+DNR, menu commands/invoke, UI Scripts, toggle/disable. QAs residuais: reload/restart
+do navegador, download/notification/clipboard em execucao real, redirect/@connect deny e
+update remoto (cobertos por testes unitarios puros ou design; validar manualmente).
+
+### Premissas
+
+- **Chrome/Chromium 138+**: `minimum_chrome_version: "138"`; sem caminhos legados de
+  Developer Mode. Checar disponibilidade com `chrome.userScripts.getScripts()` em
+  try/catch (ou `chrome.userScripts === undefined`) e instruir o usuario a ativar
+  "Allow User Scripts" em `chrome://extensions/?id=<id>`.
+- Spike Chrome 159 (headless, `Extensions.loadUnpacked`) confirmou:
+  - `update([{id, js}])` aceita codigo novo, mas move o script para o fim da ordem de
+    execucao; `RegisteredUserScript` nao tem `enabled`; desativar = `unregister({ids})`.
+  - `configureWorld({worldId, csp, messaging:true})` funciona; worlds com `worldId`
+    diferente sao isolados; `chrome.runtime.sendMessage` so existe no `USER_SCRIPT` com
+    `messaging:true`; `MAIN` nao tem `chrome.runtime`/`chrome.storage`; `USER_SCRIPT`
+    nao tem `chrome.storage`/`chrome.userScripts`.
+  - Scripts registrados em `USER_SCRIPT` e em `MAIN` executam mesmo em pagina com
+    `Content-Security-Policy: script-src 'none'` (Chrome 159).
+  - `CustomEvent.detail` nao cruza worlds; bridge sincrono funciona via estado no DOM
+    compartilhado (dataset/atributo + evento); a pagina consegue observar eventos/DOM.
+  - Storage sincrono em `document_start` via snapshot embutido no codigo registrado
+    funciona (`readyState: loading`, sem head/body); `update(js)` vale para novos
+    documentos.
+  - `includeGlobs` nao substitui `matches` (continua obrigatorio e nao vazio).
+  - Script registrado sobrevive ao encerramento do service worker; desligar o toggle
+    "Allow User Scripts" impede a execucao dos scripts ja registrados e deixa a API
+    `undefined` em novo contexto de extensao.
+
+### Modulos da Fase 2
+
+```
+src/core/
+  userscript-meta.js         parser de metadata block (puro, testavel)
+  userscript-match.js        matcher de URLs (@match/@include/@exclude/@exclude-match)
+  userscript-version.js      compareVersion (estilo VM/TM)
+  gm-shim.js                 gerador do preludio/shim GM_* e GM.* (strings + testes)
+src/background/userscripts/
+  store.js                   schema/props em chrome.storage.local
+  registry.js                reconcile register/update/unregister ordenado + worlds
+  bridge.js                  onUserScriptMessage/Connect, autenticacao por token, roteador
+  values.js                  snapshot, commit debounced, broadcast, listeners remotos
+  menu.js                    GM_registerMenuCommand por tab/frame/script
+  xhr.js                     GM_xmlhttpRequest via offscreen + DNR + keepAlive
+  update.js                  checks de update + chrome.alarms
+src/offscreen/
+  offscreen.html / offscreen.js / xhr.js
+src/sidebar/
+  scripts-view.js / scripts-ui.js   aba Scripts (lista, editor, install, warnings)
+  (confirmacao de alto risco integrada em ui.js/agent.js)
+tests/
+  userscript-meta.test.js / userscript-match.test.js / userscript-version.test.js /
+  gm-shim.test.js (e testes de integracao manual no Chromium)
+```
+
+- `content.js` continua responsavel apenas pelas tools do agente; userscripts sao
+  injetados via `chrome.userScripts`, nao pelo content script.
+- Modulos de logica pura (parser, matcher, version, shim) ficam em `src/core/` com
+  testes em `tests/` (`node --test`). Chrome APIs ficam em `background/userscripts/*`,
+  `offscreen/*` e modulos de UI.
+- Sem build/dependencias; manifests e shim sao gerados como strings em runtime
+  (userscripts ja sao codigo remoto por design via User Scripts API).
+
+### Worlds e bridge
+
+- **Default `MAIN`** (pagina): compativel com TM `@sandbox raw` (default no Chrome) e VM
+  `auto` (pagina primeiro). `window` e o da pagina; `unsafeWindow = window` quando o
+  script declara `@grant unsafeWindow` (scripts que usam o token `unsafeWindow` sao
+  classificados como MAIN). `@grant none`: MAIN sem GM_* (apenas `GM_info`). Sem
+  `@grant`: lista vazia, apenas `GM_info`.
+- **`USER_SCRIPT`**: quando `@inject-into content` ou `@sandbox DOM` (ou override futuro
+  de configuracao). Cada script recebe `worldId = "us:" + internalId` e
+  `configureWorld({worldId, csp, messaging:true})` antes do registro. CSP do world:
+  `script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src * 'unsafe-inline' data: blob:`.
+- **Bridge**: userscript companion estatico registrado uma vez em `<all_urls>`,
+  `allFrames: true`, `runAt: document_start`, world `USER_SCRIPT` default com
+  `messaging:true`, carregando o shim/bridge. Scripts em `MAIN` nao tem `chrome.runtime`
+  (spike); falam com o companion pelo DOM compartilhado:
+  - leituras sincronas de GM storage usam o snapshot local embutido no proprio codigo;
+  - chamadas que precisam da extensao (xhr, persistir valor, menu, tab, clipboard etc.)
+    usam um canal DOM com nomes aleatorios por script (evento em DOM + payload em
+    dataset/atributo; `detail` de CustomEvent nao cruza worlds);
+  - `MAIN` e tratado como nao isolado da pagina (mesma classe de risco do TM raw): a
+    pagina pode observar/forjar o canal; nunca colocar segredos confiaveis no shim MAIN
+    alem do necessario; documentar no README/UI que scripts com `unsafeWindow`/raw rodam
+    no contexto da pagina;
+  - `USER_SCRIPT` fala direto via `chrome.runtime.sendMessage`/`connect` (porta longa
+    para push) e mantem o token do script no closure do shim.
+- **Identidade/autenticacao**: `scriptId` e um id interno estavel (gerado no install);
+  cada shim possui token aleatorio associado ao script; mensagens ao background levam
+  `{ scriptId, token, ... }` e o background valida o par (sender nao traz scriptId nem
+  worldId). `scriptId` nunca deriva de nome/versao.
+
+### Contrato do transporte do shim (Etapa 1)
+
+`src/core/gm-shim.js` gera o codigo do script (preludio + `@require` + codigo do usuario)
+e espera no contexto global:
+
+```js
+globalThis.__sideagentTransport = {
+  send({ scriptId, token, method, args }): Promise<any>,
+  onMessage(handler): void,
+}
+```
+
+- Metodos usados pelo shim: `values.set` (`args: {key, value: raw|null}`), `xhr`,
+  `xhrAbort`, `download`, `downloadAbort`, `menu.register`, `menu.unregister`,
+  `tab.open`, `tab.close`, `clipboard`, `notification`, `window.close`, `window.focus`.
+- Mensagens do transporte para o shim:
+  `{ type: 'values', values: { key: raw|null } }` (dispara listeners com `remote=true`);
+  `{ type: 'callback', id, event, data }` (eventos de xhr/download/tab/menu/notification).
+- Codigos de valor GM: `n` numero, `b` booleano, `s` string, `o` JSON; `null` = remocao.
+- Implementacao concreta do transporte fica na Etapa 2 (USER_SCRIPT: messaging/porta;
+  MAIN: companion + DOM bridge). O shim e testado em `tests/gm-shim.test.js` com
+  transporte fake em `node:vm`.
+
+### Storage e valores GM
+
+- `chrome.storage.local` + permissao `unlimitedStorage` (quota base 10 MB nao limita
+  scripts/recursos/valores). Chaves:
+  - `us:registry` (ordem/ids/config habilitado),
+  - `us:<id>:meta`, `us:<id>:code`, `us:<id>:require` (mapa url->conteudo),
+    `us:<id>:resources` (mapa nome->{url,dataBase64}), `us:<id>:values`,
+  - `chatHistory` existente fica separado.
+- **Valores sincronos**: no registro de cada script o preludio embute um snapshot JSON
+  de `values`; `GM_getValue`/`getValues`/`listValues` leem da memoria local. Escritas
+  (`GM_setValue`/`setValues`/`deleteValue`/`deleteValues`) atualizam a memoria local e
+  enviam ao background, que persiste com debounce (~200 ms), atualiza o snapshot
+  registrado para documentos futuros e faz broadcast para portas abertas (abas/frames)
+  com `remote=true`.
+- **Ordem no update**: como `update()` reposiciona o script no fim (spike), o registry
+  reconcilia em lote na ordem desejada (registrar/atualizar a lista ordenada) e a ordem
+  resultante deve ter teste de integracao no Chromium. Alterar valores nao pode mudar a
+  ordem efetiva de execucao.
+- **Formato de valor**: JSON com tipos preservados como VM (`n` numero, `b` booleano,
+  `o` objeto, `s` string); `undefined`/`null` em `setValue` = delecao (documentar e
+  testar). Values persistem em update de codigo/versao e somem ao remover o script.
+
+### Registro e matching
+
+- Um `register` estatico por script gerenciado: `id: "us-" + internalId`,
+  `allFrames: !@noframes`, `runAt` mapeado (`document-start` -> `document_start`,
+  `document-end` -> `document_end`, `document-idle` -> `document_idle`; default
+  `document_idle` do TM). `document-body`: mapear para `document_end` com warning na v1;
+  `document-context-menu`: avisar/rejeitar na v1.
+- **Padroes**: derivar `matches` Chrome quando os `@match`/`@include` forem
+  representaveis; para extensoes TM/VM (`http*://`, `*` no host, `.tld`, `@include`
+  glob/regex, query/hash) registrar com `matches` amplo (`<all_urls>`) e preludio de
+  matcher proprio que retorna sem executar o codigo do usuario quando nao casar.
+  `includeGlobs` nao e usado para restringir (spike: `matches` obrigatorio e
+  `includeGlobs` e OR). `matches` derivado sozinho tambem leva o matcher no preludio
+  para garantir semantica exata de exclusao/query/hash.
+- **Semantica do matcher** (`userscript-match.js`, base VM `tester.js` + docs TM):
+  remover `#hash` da URL; `@match`/`@exclude-match`: scheme `*` = http/https, `http*`
+  aceito, host exato/`*.host`/`*`/wildcards, `.tld` por sufixo de dominio valido,
+  path com `*`, porta ausente/`:*` = qualquer porta, query/hash ignorados;
+  `@include`/`@exclude`: `/.../` = regex case-insensitive, senao glob case-insensitive
+  na URL completa sem hash (`*` qualquer sequencia; sem `*` = URL exata; `.tld`
+  suportado; includes com `://` tratam host como match); precedencia: excluir por
+  `@exclude`/`@exclude-match` > se ha `@match`, usar apenas matches > senao se ha
+  `@include`, usar includes > senao casa tudo. Padroes invalidos geram warning/erro de
+  instalacao.
+- **Ordem**: ordem de instalacao/posicao; registry reconcilia a lista ordenada em lote;
+  SPA/soft navigation nao reinjeta (como TM/VM).
+
+### Parser de metadata (`userscript-meta.js`)
+
+- Normalizar BOM/CRLF; aceitar bloco `// ==UserScript==` ... `// ==/UserScript==` com
+  texto ao redor (warning); linha `^\s*//\s*@([^\s]+)(?:\s+(.*?))?\s*$`; chaves
+  conhecidas com aliases (homepage/homepageURL/website/source; icon/iconURL/defaulticon;
+  icon64/icon64URL); desconhecidas ignoradas com warning.
+- Localizacao `base:locale` (locale case-insensitive): guardar `i18n` por campo; default
+  sem sufixo; consumidor escolhe locale com fallback default.
+- Arrays acumulam (`match`, `include`, `exclude`, `exclude-match`, `require`, `resource`,
+  `grant`, `connect`, `antifeature`, `compatible`, `tag`); escalares primeiro valor vence;
+  flags sem valor (`noframes`, `unwrap`, `top-level-await`); `@resource nome URL` split
+  por whitespace; validar `name`, avisar sem `version`, warning para `grant none` junto
+  com outros grants; resolver URLs relativas contra URL de instalacao; rejeitar `file:`.
+- Contrato: `parseUserscriptMeta(text)` -> `{ meta, metaStr, errors, warnings }` com
+  `meta` pluralizado para `GM_info.script` + `options` TM-like; testado com fixtures da
+  amostra N=60 (localizacao, SRI, multiplos grants, @include regex/glob).
+- `compareVersion(a, b)` estilo VM: chunks separados por `.`, comparacao numerica pelo
+  prefixo numerico, pre-release (`-`) menor que release; sem `@version` nao atualiza.
+
+### @require e @resource
+
+- Download no install/update (timeout e limite de tamanho; falha reporta erro);
+  resolver relativo a URL de instalacao; rejeitar `file:`; validar fragmentos SRI
+  `#sha256=`/`#md5=` quando presentes (falha aborta install/update).
+- Bundle do script: preludio do shim + cada `@require` concatenado na ordem declarada
+  (separado por `\n`, com `;` quando necessario) + codigo do usuario em IIFE com o
+  wrapper do sandbox; headers de metadata em required sao ignorados; GM_* acessivel nos
+  requires por compartilharem o mesmo wrapper.
+- `@resource nome URL`: baixar no install/update; `GM_getResourceText` devolve texto
+  UTF-8; `GM_getResourceURL` devolve `data:<mime>;base64,...` (forma TM). Re-baixar no
+  update; em falha manter versao atual.
+
+### Matriz GM_* / GM.* (v1)
+
+| API (aliases `GM.*`) | v1 | Decisao/transporte |
+|---|---|---|
+| `GM_getValue`, `GM_setValue`, `GM_deleteValue`, `GM_listValues`, `GM_getValues`, `GM_setValues`, `GM_deleteValues` | sim | Snapshot local sincrono + persistencia/broadcast no background; `GM.*` e Promise (`async:true`). |
+| `GM_addValueChangeListener`, `GM_removeValueChangeListener` | sim | Diff local + broadcast por porta (`remote=true`); retorna id. |
+| `GM_xmlhttpRequest` | sim | `{abort()}`; bridge -> background -> offscreen XHR; DNR de sessao (`declarativeNetRequestWithHostAccess`) para headers/UA/Origin/Cookie e remocao de resposta; keepAlive enquanto pendente; responseTypes text/json/arraybuffer/blob (chunking/base64 ou blob URL); eventos `onload/onerror/ontimeout/onabort/onprogress/onreadystatechange` (onloadstart/loadend best effort); `@connect` enforcement (dominio + subdominios, `self`, `localhost`, IP, `*`; checar URL inicial e final; negar com erro claro). |
+| `GM_download` | sim | `{abort()}`; `chrome.downloads`; `(url,name)` ou `details`; callbacks onload/onerror/ontimeout/onprogress. |
+| `GM_openInTab` | sim | `chrome.tabs.create`; options `active` (default false TM), `insert`, `loadInBackground`; retorna `{close(), onclose, closed}` correlacionado ao tabId. |
+| `GM_setClipboard` | sim | copia via DOM no companion/offscreen (execCommand/navigator.clipboard) com `clipboardWrite`; info texto/html; retorno vazio. |
+| `GM_addStyle` | sim | cria `<style>` no DOM da pagina; retorna elemento. |
+| `GM_addElement` | sim | cria elemento com atributos/textContent; parent default head para script/link/style/meta; retorna elemento ou null em erro de CSP. |
+| `GM_registerMenuCommand` / `GM_unregisterMenuCommand` | sim | retorna id; estado no background por tab/frame/script; exibido na aba Scripts ("comandos da pagina"); callback via bridge; unregister aceita id (TM) ou caption (VM). |
+| `GM_notification` | sim | `chrome.notifications` (icone default da extensao); opcoes text/title/tag/image/silent/timeout/url/onclick/ondone; `GM.notification` retorna Promise<boolean> (clicado); `GM_notification` sem retorno. |
+| `GM_getResourceText`, `GM_getResourceURL` | sim | leitura de `us:<id>:resources`; URL como data URL base64. |
+| `GM_info`, `GM.info` | sim | sempre disponivel; `scriptHandler:'SideAgent'`, `version` (extensao), `scriptMetaStr`, `scriptWillUpdate`, `isIncognito`, `downloadMode`, `sandboxMode`, `script` (name, namespace, version, description, author, grant, matches, includes, excludes, connects, resources, run-at, options...). |
+| `GM_log` | sim | `console.log` no contexto do script (com dados do script). |
+| `window.close`, `window.focus` | sim se grant | grant obrigatorio; background tabs.remove / tabs.update(focus). |
+| `window.onurlchange` | nao (pos-v1) | evento SPA; documentar limitacao. |
+| `GM_cookie`, `GM_getTab`/`GM_saveTab`/`GM_getTabs`, `GM_audio`, `GM_webRequest`, `GM_mcp` | nao (pos-v1) | fora do escopo escolhido; `GM_fetch` nao existe oficialmente. |
+
+- Exposicao respeita `@grant`: sem `@grant` = lista vazia (so `GM_info`); `@grant none`
+  = MAIN sem APIs GM alem de `GM_info`; `@grant unsafeWindow`, `GM_*`, `GM.*`,
+  `window.close`/`window.focus` liberam somente o declarado.
+- `@connect` enforcement e `@require`/`@resource` SRI sao obrigatorios desde a v1.
+
+### Manifest e permissoes (aplicar no inicio da implementacao)
+
+- `minimum_chrome_version: "138"`.
+- Adicionar `permissions`: `unlimitedStorage`, `alarms`, `downloads`, `notifications`,
+  `offscreen`, `declarativeNetRequestWithHostAccess`, `clipboardWrite`.
+- Manter: `activeTab`, `scripting`, `tabs`, `sidePanel`, `storage`, `userScripts`.
+- `host_permissions`: `<all_urls>` + Ollama/Basalt (existentes).
+- Nao adicionar na v1: `cookies`, `webNavigation`, `contextMenus`, `webRequest`.
+- Onboarding: checar `chrome.userScripts` via try/catch em `getScripts()`; se
+  indisponivel, mostrar instrucao do toggle "Allow User Scripts" na pagina de detalhes
+  da extensao (Chrome/Chromium 138+).
+
+### UI e confirmacao de alto risco
+
+- Side panel com abas **Chat** (atual) e **Scripts**. Scripts: lista (icone, nome, versao,
+  resumo de matches, habilitado, acoes), detalhe/editor, instalar por URL/colar/drop de
+  arquivo, preview de metadata (+ grants/connect/require/resource/warnings), remover,
+  checar update manual, visualizar/limpar valores GM e comandos `GM_registerMenuCommand`
+  da aba atual.
+- **Confirmacao de alto risco**:
+  - Agente: `runAgentLoop` ganha hook assincrono `confirmAction(toolCall)` antes de
+    executar `execute_script`, `click` e `type` com `submit: true`; o chat mostra card
+    com resumo + Confirmar/Cancelar; `Parar` cancela; `get_page_context`, `extract_text`,
+    `screenshot` e `type` sem submit seguem sem confirmacao. Testar o hook com fake em
+    `tests/agent.test.js`.
+  - Userscripts: confirmar instalacao, edicao/salvamento e ativacao com resumo das
+    permissoes/grants/connect/requires.
+- UI sem framework, modulos em `src/sidebar/`; manter estado do chat atual.
+
+### Update de scripts (v1)
+
+- `@updateURL`/`@downloadURL` com fallback `lastInstallURL`; `none` desabilita; sem
+  `@version` nao atualiza.
+- `chrome.alarms` periodico (default 6h) + check manual na UI; fetch do `updateURL`
+  (se igual ao `downloadURL` e a resposta ja for o script completo, usar direto), parse
+  `@version`, comparar; se maior, baixar `downloadURL`/fallback, re-baixar deps, confirmar
+  se a origem mudou e reinstalar preservando `values`.
+- Interceptacao automatica de `.user.js` (e permissao `webNavigation` associada) fica
+  para depois da v1.
+
+### Itens fora da v1 / QAs residuais
+
+- Pos-v1: interceptacao automatica `.user.js`, `GM_cookie`, `GM_getTab`/`GM_saveTab`/
+  `GM_getTabs`, `GM_audio`, `GM_webRequest`, `window.onurlchange`, `@run-at
+  context-menu`, context menu nativo para comandos de menu.
+- QA manual/integracao na implementacao: reload da extensao e restart do navegador,
+  Edge/Brave/outros Chromium, reativar toggle ON e comportamento de scripts registrados,
+  limites/pratica de muitos `worldId`s/scripts, prototipo XHR offscreen+DNR+keepAlive,
+  testes de ordem do registry apos `update()`.

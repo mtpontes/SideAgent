@@ -1,14 +1,21 @@
-// Background service worker (ES module): roteia mensagens sidebar <-> content script.
-// ponytail: sem estado persistente — o historico vive na sidebar e (fase 2) o store
-// de scripts vive em chrome.storage.local.
+// Background service worker (ES module): roteia sidebar <-> content script e
+// gerencia userscripts (store/registry/bridge/commits).
 import { MSG, CONTENT_SCRIPT_PATH } from '../shared/constants.js';
 import { execInPage } from './exec-script.js';
+import { handleUsCommand } from './userscripts/commands.js';
+import { reconcile } from './userscripts/registry.js';
+import { initUpdateAlarm } from './userscripts/update.js';
+import './userscripts/xhr.js';
+import './userscripts/downloads.js';
+import './userscripts/notifications.js';
+
+const WORLD_CSP = "script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src * 'unsafe-inline' data: blob:";
 
 // ponytail: o mundo USER_SCRIPT herda por padrao o CSP da extensao (MV3), que bloqueia
 // eval; configureWorld libera unsafe-eval so nesse mundo isolado, nunca na pagina.
 // Sem a API userScripts (Chrome antigo), content.js cai no eval local.
 try {
-  chrome.userScripts?.configureWorld({ csp: "script-src 'self' 'unsafe-eval'" })
+  chrome.userScripts?.configureWorld({ csp: WORLD_CSP, messaging: true })
     ?.catch?.((e) => console.warn('configureWorld falhou:', e));
 } catch { /* API indisponivel — fallback no content.js cuida disso */ }
 
@@ -26,6 +33,17 @@ chrome.action.onClicked.addListener(async (tab) => {
   } catch {
     // ponytail: pagina do Chrome/webstore — silencioso, a sidebar lida com a ausencia
   }
+});
+
+// Ciclo de vida dos userscripts: registros sao limpos em update da extensao
+chrome.runtime.onInstalled?.addListener(() => {
+  reconcile().catch((e) => console.warn('SideAgent reconcile:', e));
+  initUpdateAlarm().catch(() => {});
+});
+
+chrome.runtime.onStartup?.addListener(() => {
+  reconcile().catch((e) => console.warn('SideAgent reconcile startup:', e));
+  initUpdateAlarm().catch(() => {});
 });
 
 const HANDLERS = {
@@ -47,10 +65,14 @@ const HANDLERS = {
   [MSG.EXEC_SCRIPT](msg, sender, sendResponse) {
     execInPage(msg.tabId || sender.tab?.id, msg.code).then(sendResponse);
   },
+
+  [MSG.US_CMD](msg, _sender, sendResponse) {
+    handleUsCommand(msg).then(sendResponse);
+  },
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  const handler = HANDLERS[msg.type];
+  const handler = HANDLERS[msg?.type];
   if (!handler) return;
   handler(msg, sender, sendResponse);
   return true; // resposta async

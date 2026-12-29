@@ -63,6 +63,12 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
   (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite do historico).
 - `src/shared/constants.js` - tipos de mensagem (MSG), caminho do content script, chaves
   de storage e limites.
+- `src/core/userscript-*.js` + `gm-shim.js` - parser/matcher/version/connect/update/config
+  puros e gerador do shim GM_*/GM.* (testados em `tests/`).
+- `src/background/userscripts/` - store/registry/bridge/values/commands/installer/update,
+  XHR offscreen+DNR, downloads/notifications; `src/userscripts/runtime/` - companion e
+  transportes estaticos; `src/offscreen/` - documento offscreen; `src/sidebar/scripts-view.js`
+  - aba Scripts. Arquitetura e contrato de transporte em `ARCHITECTURE.md`.
 - `icons/` - icones 16/32/48/128 gerados por script PIL a partir da imagem fonte na raiz
   (imagem fonte NAO esta no repo; regenerar com PIL: recortar o painel, centralizar em
   canvas quadrado transparente, LANCZOS).

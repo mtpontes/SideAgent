@@ -11,6 +11,7 @@ Fases:
 1. Estudar o Tampermonkey
 2. Reproduzir o Tampermonkey
 3. Integrar o agente da sidebar com os scripts
+4. Verificar se é possível o ter acesso as chamadas de rede
 
 Fases 1-3 definidas pelo usuario em 2026-12-28; fase 0 adicionada como pre-requisito
 antes de qualquer expansao.
@@ -123,51 +124,96 @@ Fonte: https://developer.chrome.com/docs/extensions/reference/api/userScripts
   minimum_chrome_version "120". MV3+ desde o Chrome 148.
 - NAO e restrito a enterprise: qualquer extensao pode pedir a permissao
   (verificado na documentacao oficial).
-- Ativacao pelo usuario:
-  - Chrome < 138: modo desenvolvedor ligado.
-  - Chrome >= 138: toggle "Allow User Scripts" por extensao em
-    chrome://extensions/?id=<id>. Com o toggle desligado, chrome.userScripts pode
-    existir mas as chamadas lancam erro.
+- Ativacao pelo usuario: Chrome/Chromium 138+ com toggle "Allow User Scripts" por
+  extensao em chrome://extensions/?id=<id>. Baseline decidida para a Fase 2:
+  `minimum_chrome_version: "138"`, sem caminhos legados de Developer Mode. Com o
+  toggle desligado `chrome.userScripts` fica `undefined` em novo contexto e scripts
+  ja registrados param de executar (spike Chrome 159).
 - Checagem de disponibilidade em runtime:
   `try { chrome.userScripts.getScripts(); return true } catch { return false }`
-- Worlds: "USER_SCRIPT" (isolado do JS da pagina, isento do CSP da pagina) e
-  "MAIN" (compartilha o JS da pagina). Para userscripts: USER_SCRIPT.
-- configureWorld({ csp: "script-src 'self'", messaging: true }) antes de injetar
-  codigo que faz messaging.
+- Worlds: "USER_SCRIPT" (isolado do JS da pagina, isento do CSP) e "MAIN"
+  (compartilha o JS da pagina). Decisao para usuarioscripts: default MAIN (compat
+  TM raw / VM auto); USER_SCRIPT para `@inject-into content` / `@sandbox DOM`.
+- configureWorld({ worldId?, csp, messaging: true }) antes de injetar codigo que faz
+  messaging; worldId por script no USER_SCRIPT isola globais (spike).
 - Messaging dedicado: runtime.onUserScriptMessage / runtime.onUserScriptConnect
   (NAO usar onMessage/onConnect, que sao do content script).
 - Scripts sao apagados quando a extensao e atualizada: re-registrar no handler
-  runtime.onInstalled com reason === "update".
-- API: register([{ id, matches, js: [{ code }] }]). Chrome 135+: InjectionTarget
-  (tabId, allFrames, documentIds, frameIds) e InjectionResult (documentId, error,
-  frameId, result) para injecao sob demanda.
+  runtime.onInstalled com reason === "update" (reload de extensao descompactada
+  tambem dispara reason "update").
+- API: register/update/unregister/getScripts/execute/configureWorld (sem
+  `updateScripts`/`enabled`); `update()` aceita js novo no Chrome 159 mas move o
+  script para o fim da ordem de execucao (ver ARCHITECTURE.md).
+
+### 1.4 Revisao do discovery (2026-12-29) - lacunas fechadas
+
+Revisao completa em `.artifacts/gap-review.md`; fechamento detalhado em
+`.artifacts/discovery-closure.md`; resultados de spike real no Chrome 159 em
+`.artifacts/spike-results.md` (artefatos nao versionados). Correcoes aplicadas ao
+`DISCOVERY.md`: `chrome.userScripts` usa `update()` (nao `updateScripts`), `register`
+retorna `Promise<void>`, nao existe campo `enabled` (desativar = unregister), `execute()`
+recebe `js` + `target` (nao `scriptId`), worlds sao `USER_SCRIPT`/`MAIN`, reload de
+extensao descompactada dispara `onInstalled("update")`, `MessageSender` nao identifica o
+script, e `GM.*`/`unsafeWindow`/@grant none existem na amostra (14/60 usam GM.*; 25/60
+usam unsafeWindow; 15/60 tem @grant none; 37/60 tem metadados localizados).
+
+As 20 lacunas do gap-review foram fechadas em design, pesquisa ou spike. Decisoes
+principais (detalhes e contratos em `ARCHITECTURE.md`, secao "Fase 2 - Userscripts"):
+
+- Worlds: default MAIN para compatibilidade; USER_SCRIPT (com `worldId` por script) para
+  `@inject-into content` / `@sandbox DOM`; companion em USER_SCRIPT faz bridge DOM
+  sincrono para scripts MAIN (CustomEvent.detail nao cruza worlds; dataset/evento
+  funciona; pagina consegue observar -> MAIN e raw como TM raw).
+- Storage sincrono: snapshot de GM values embutido no codigo registrado; `update(js)`
+  funciona em documento novo mas reposiciona o script -> registry reconcilia em lote
+  ordenado; values em `chrome.storage.local` + `unlimitedStorage`, commit debounced,
+  broadcast por porta.
+- Registro/matching: registro estatico por script; matcher puro proprio para extensoes
+  TM/VM (http*://, `*` no host, `.tld`, @include glob/regex, excludes/query/hash) com
+  preludio de checagem; `includeGlobs` nao substitui `matches`; default `document-idle`;
+  `allFrames` true salvo `@noframes`.
+- Decisoes do usuario: Chrome 138+ sem legado; shim Tier 1/2 + `GM.*`; `@require` e
+  `@resource` na v1; confirmacao de alto risco (agente e userscripts); interceptacao
+  automatica `.user.js` depois da v1 (v1: URL, colar, drop).
+- GM_xmlhttpRequest: offscreen XHR + DNR de sessao + keepAlive; @connect enforcement.
+- Parser/metadata, permissoes, seguranca/isolamento, UI (abas Chat/Scripts), update por
+  alarms e matriz GM_* documentados em `ARCHITECTURE.md`.
+
+QAs que ficam para a implementacao/validacao manual (nao bloqueiam iniciar a Fase 2):
+reload da extensao/restart do navegador, Edge/Brave/outros Chromium, reativar toggle ON
+com scripts registrados, limites de muitos worlds/scripts, prototipo XHR offscreen e
+testes de ordem do registry apos update.
 
 ## Fase 2 - Reproduzir o Tampermonkey (macro do plano)
 
-Componentes (nenhum implementado ainda):
+Componentes (nenhum implementado ainda; arquitetura detalhada em `ARCHITECTURE.md`):
 
 1. Parser do metadata block - regex sobre o cabecalho; extrai name, match/include/
-   exclude, grant, run-at, require, resource, connect.
-2. Armazenamento - scripts em chrome.storage.local (codigo fonte + metadados +
-   enabled). Mesmo padrao do chatHistory: flat e simples.
-3. Motor de injecao - `src/background/` (`user-scripts.js`, evoluindo
-   `exec-script.js`) chama chrome.userScripts.register() com o codigo do script +
-   shim GM_* no world USER_SCRIPT; re-registro no onInstalled("update"); se a API
-   nao estiver disponivel (toggle off / Chrome antigo), avisar no chat/UI em vez de
-   crashar. Detalhes do mapeamento em `ARCHITECTURE.md`.
+   exclude, grant, run-at, require, resource, connect (spec em ARCHITECTURE.md).
+2. Armazenamento - scripts em chrome.storage.local (id interno estavel, metadados,
+   codigo, requires/resources, values, enabled no registry), com `unlimitedStorage`.
+3. Motor de injecao - modulo `src/background/userscripts/` (registry) chama
+   chrome.userScripts.register/update/unregister com codigo + shim; worlds por script
+   (default MAIN, USER_SCRIPT por worldId quando sandbox DOM/content); re-registro em
+   onInstalled("update"); se a API nao estiver disponivel, avisar na UI em vez de
+   crashar. Detalhes em `ARCHITECTURE.md`.
 4. Shim GM_* - codigo de bootstrap injetado antes do codigo do usuario (gerador
-   puro em `src/core/gm-shim.js`), falando com o background via onUserScriptMessage:
-   - GM_getValue/setValue/deleteValue/listValues -> chrome.storage.local
-   - GM_addStyle/GM_addElement -> DOM direto (world USER_SCRIPT tem DOM)
-   - GM_xmlhttpRequest -> fetch no background (host_permissions cobrem @connect)
+   puro em `src/core/gm-shim.js`), falando com o background via onUserScriptMessage /
+   onUserScriptConnect (USER_SCRIPT) ou bridge DOM pelo companion (MAIN):
+   - GM_getValue/setValue/deleteValue/listValues -> snapshot local + chrome.storage.local
+   - GM_addStyle/GM_addElement -> DOM direto (os dois worlds tem DOM)
+   - GM_xmlhttpRequest -> offscreen document XHR + DNR de sessao + keepAlive;
+     enforcement de @connect
    - GM_download -> chrome.downloads; GM_notification -> chrome.notifications;
-     GM_openInTab -> chrome.tabs.create; GM_setClipboard -> via offscreen document
-   - GM_info -> metadados do script
-5. UI de gestao (sidebar ou popup) - listar scripts instalados, ativar/desativar,
-   editar codigo, remover; instalacao por URL (baixar do GreasyFork, parse,
-   salvar) e por colar codigo.
+     GM_openInTab -> chrome.tabs.create; GM_setClipboard -> DOM/clipboardWrite
+   - GM_info -> metadados do script; aliases GM.* para todas as APIs v1
+   - @require/@resource baixados no install/update e embutidos/expostos no bundle
+5. UI de gestao (side panel, aba Scripts) - listar scripts instalados, ativar/desativar,
+   editar codigo, remover; instalacao por URL, colar codigo e drop de arquivo;
+   confirmacao de alto risco; update por alarms (6h) e manual.
 6. Compatibilidade - scripts comuns de Tampermonkey/Violentmonkey devem rodar sem
-   mudanca; documentar divergencias (GM_getTab/GM_saveTab sao especificos do TM).
+   mudanca; documentar divergencias (GM_getTab/GM_saveTab, GM_cookie, GM_audio,
+   GM_webRequest e window.onurlchange ficam pos-v1; interceptacao .user.js pos-v1).
 
 ## Fase 3 - Integrar o agente da sidebar com os scripts
 
@@ -185,23 +231,37 @@ Componentes (nenhum implementado ainda):
 - Seguranca: userscript e codigo arbitrario rodando no mundo da pagina - mesma
   classe de risco do execute_script. As mitigacoes existentes continuam valendo
   (campos password fora do contexto, rotulo de dados nao-confiaveis, anti-injection
-  no SYSTEM_PROMPT, teto de iteracoes). O dialogo de confirmacao para acoes de alto
-  risco continua pendente de decisao do usuario - nao implementar sem pedido.
+  no SYSTEM_PROMPT, teto de iteracoes). Confirmacao de acoes de alto risco decidida
+  (usuario, 2026-12-29): dialogos para acoes do agente (execute_script, click, type
+  com submit) e para instalar/editar/ativar userscripts.
 
 ## Status e proximos passos
 
 - Fase 0 concluida em 2026-12-28 (arquitetura + refactor; ver `ARCHITECTURE.md`).
-- Fase 1: pesquisa concluida em 2026-12-28. Nenhuma implementacao da fase 2 iniciada.
+- Fase 1 concluida: pesquisa em 2026-12-28, revisao em 2026-12-29 e fechamento das 20
+  lacunas (research + spike Chrome 159) em `.artifacts/discovery-closure.md` e
+  `.artifacts/spike-results.md`.
+- Fase 2 implementada em 2026-12-29 (etapas 1-4): manifest com Chrome 138+ e permissoes;
+  core puro (`userscript-version/meta/match/config/connect/update/gm-shim`) com testes;
+  store/registry/bridge/values, worlds MAIN/USER_SCRIPT + transportes/companion, UI Scripts
+  (instalar por URL/colar/drop, editar, valores, menus, toggle, remover, confirmacoes),
+  confirmacao de alto risco do agente, update por `@updateURL`/alarms (aplicar confirmado),
+  offscreen XHR + DNR/@connect, downloads/notifications/clipboard/tabs.
+  Validado em Chromium 159 headless (integracao: install, snapshot sincrono, duas abas,
+  USER_SCRIPT, XHR/offscreen, menu/invoke, UI Scripts, toggle) e `npm test` (54 testes).
+- Decisoes de produto fechadas: Chrome 138+ sem legado; shim Tier 1/2 + GM.*;
+  @require/@resource na v1; confirmacao de alto risco; instalacao v1 por URL/colar/drop
+  (interceptacao .user.js pos-v1); UI em abas Chat/Scripts.
 - Ordem sugerida de implementacao da fase 2 (cada passo validavel no Chrome):
-  1. Parser de metadata + armazenamento + UI minima de listagem
-  2. Injecao via chrome.userScripts + shim GM nucleo (storage + addStyle + log)
-  3. GM_xmlhttpRequest/download/notification + instalacao por URL do GreasyFork
-  4. Tools do agente (fase 3) + ciclo "agente escreve e testa script"
-- Decisoes em aberto:
-  - Escopo do shim GM_*: nucleo (~15 APIs) vs quase completo
-  - @require/@resource na v1 ou depois
-  - Experiencia de instalacao: colar codigo vs URL vs ambos
-  - Confirmacao de acoes de alto risco (pendente do usuario, regra de seguranca)
+  1. [concluido] Manifest/permissoes + core puro (parser, matcher, version, gm-shim) + testes
+  2. [concluido] Store/registry + injecao chrome.userScripts (worlds/bridge, shim Tier 1/2, GM.*)
+  3. [concluido] UI Scripts (lista/editor/install/confirmacao) + update por alarms
+  4. [concluido] GM_xmlhttpRequest offscreen/DNR + @connect + APIs Tier 2 restantes
+  5. Proximo: tools do agente (fase 3) + ciclo "agente escreve e testa script" (tools novas
+     ja protegidas pela confirmacao de alto risco)
+- QAs residuais da Fase 2: reload/restart do navegador (reconcile onInstalled/onStartup),
+  Edge/Brave/outros Chromium, download/notificacao/clipboard reais, redirect/@connect deny,
+  update remoto e limites de worlds/scripts; prototipo/validacao manual no fim da fase 3.
 
 ## Fontes
 

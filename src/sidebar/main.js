@@ -4,6 +4,7 @@ import { PROVIDERS, getProvider } from '../providers/index.js';
 import { loadChatHistory, saveChatHistory } from './storage.js';
 import { sendToPage, executeToolCall } from './page.js';
 import { runAgentLoop } from './agent.js';
+import { initScriptsView, refreshScriptsView } from './scripts-view.js';
 import * as ui from './ui.js';
 
 const els = ui.els;
@@ -82,6 +83,11 @@ async function processUserMessage(userText) {
     history: conversationHistory,
     executeTool: (tc) => executeToolCall(currentTabId, tc),
     isCancelled: () => cancelRequested,
+    confirmAction: (tc, parsedArgs) => ui.confirmDialog({
+      title: 'Confirmar acao do agente',
+      message: `Executar ${tc.function.name}?\n\n${JSON.stringify(parsedArgs, null, 2)}`,
+      confirmText: 'Executar',
+    }),
     hooks: {
       onToolCall: (text) => ui.addMessage('tool-call', text),
       onAssistant: (text) => ui.addMessage('agent', text),
@@ -114,6 +120,7 @@ els.modelSelect.addEventListener('change', () => {
 els.sendBtn.addEventListener('click', () => {
   // ponytail: durante o processamento o botao e PARAR
   if (isProcessing) {
+    ui.cancelConfirm();
     cancelRequested = true;
     ui.setStatus('Parando... (aguardando a etapa atual terminar)');
     return;
@@ -157,6 +164,16 @@ els.refreshBtn.addEventListener('click', async () => {
   } catch (e) {
     ui.setStatus('Erro ao atualizar contexto');
   }
+});
+
+// --- Tabs / Scripts ---
+
+initScriptsView();
+
+els.tabChat.addEventListener('click', () => ui.switchTab('chat'));
+els.tabScripts.addEventListener('click', () => {
+  ui.switchTab('scripts');
+  refreshScriptsView();
 });
 
 // --- Init ---
