@@ -190,7 +190,7 @@
   background: var(--color-code-bg);
 }
 
-input[type="checkbox"] {
+input[type="checkbox"]:not(.switch-input) {
   accent-color: var(--color-accent);
   width: 14px;
   height: 14px;
