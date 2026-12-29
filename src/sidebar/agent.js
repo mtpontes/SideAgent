@@ -1,6 +1,7 @@
 // Loop de tool calls do agente. Modulo puro: nao toca DOM nem chrome APIs —
 // recebe provider, historico e um executor de tools, e reporta via hooks.
-import { SYSTEM_PROMPT } from '../core/tools.js';
+import { SYSTEM_PROMPT, TOOLS } from '../core/tools.js';
+import { buildContextBudget } from '../core/model-context.js';
 import { LIMITS } from '../shared/constants.js';
 import { providerErrorMessage } from '../core/provider-errors.js';
 import { isExtendedToolName } from '../core/tool-capability.js';
@@ -57,6 +58,8 @@ export async function runAgentLoop({
   tools = null,
   systemPrompt = null,
   toolPolicy = null,
+  contextEnabled = false,
+  contextMeta = null,
   hooks = {},
 }) {
   const {
@@ -66,8 +69,12 @@ export async function runAgentLoop({
     onStatus = () => {},
     onToolCalls = () => {},
     onProviderError = () => {},
+    onContextBudget = () => {},
+    onContextRetry = () => {},
   } = hooks;
 
+  const contextRetryScales = [1, 0.75, 0.5];
+  let contextRetryIndex = 0;
   let iteration = 0;
   // ponytail: guard contra loop — se o modelo repetir as mesmas tool calls, ele travou
   let prevToolSig = '';
@@ -85,12 +92,28 @@ export async function runAgentLoop({
     onStatus(`Pensando... (iteracao ${iteration})`);
 
     try {
-      const messages = [
-        { role: 'system', content: systemPrompt || SYSTEM_PROMPT },
+      const baseSystemPrompt = systemPrompt || SYSTEM_PROMPT;
+      let messages = [
+        { role: 'system', content: baseSystemPrompt },
         ...history,
       ];
+      let requestTools = tools;
+      if (contextEnabled && contextMeta) {
+        const scale = contextRetryScales[contextRetryIndex] ?? 1;
+        const built = buildContextBudget({
+          model: contextMeta,
+          systemPrompt: baseSystemPrompt,
+          tools: tools || TOOLS,
+          history,
+          budgetScale: scale,
+        });
+        messages = [{ role: 'system', content: built.systemPrompt }, ...built.messages];
+        requestTools = built.tools;
+        try { onContextBudget(built.stats); } catch { /* ignore */ }
+      }
 
-      const msg = await provider.chat(messages, model, tools ? { tools } : {});
+      const msg = await provider.chat(messages, model, requestTools ? { tools: requestTools } : {});
+      contextRetryIndex = 0;
       history.push(msg);
 
       if (msg.tool_calls && msg.tool_calls.length > 0) {
@@ -176,6 +199,14 @@ export async function runAgentLoop({
       break;
     } catch (e) {
       try { onProviderError(e); } catch { /* ignore */ }
+      if (contextEnabled && contextMeta && e?.code === 'CONTEXT_LENGTH_EXCEEDED' && contextRetryIndex < contextRetryScales.length - 1) {
+        contextRetryIndex++;
+        const nextScale = contextRetryScales[contextRetryIndex];
+        try { onContextRetry({ scale: nextScale, error: e }); } catch { /* ignore */ }
+        onStatus(`Contexto excedido; reduzindo orcamento (${Math.round(nextScale * 100)}%)...`);
+        iteration = Math.max(0, iteration - 1);
+        continue;
+      }
       if (e?.code === 'TOOLS_UNSUPPORTED') {
         onError(providerErrorMessage(e));
       } else if (e.message?.includes('fetch') || e.message?.includes('Failed')) {

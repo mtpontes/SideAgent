@@ -114,6 +114,8 @@ Contraste conferido (texto/fundo, texto/surface, texto/raised >= 4.5:1; accent/o
   `.chat-card-actions`, `.chat-action-btn`, `.chat-list-footer`, `.chat-rename-input`;
   thread com `.chat-thread-panel`, `.chat-thread-header`, `.chat-title-btn`,
   `.chat-title-input` (subview lista/thread preservada ao trocar de rail).
+- Contexto por modelo: `.context-meter` (`.is-warning`/`.is-over`), `.context-panel`,
+  `.context-override-grid`, `.context-diagnostic` em `src/sidebar/sidebar.css`.
 - Picker de elementos: `.element-picker`, `.element-picker-bar`, `.element-pick-toggle`
   (`.is-active` em warning), `.element-pick-state`, `.element-list`, `.element-row`
   (hover em warning-soft), `.element-row-number` (badge laranja `#f0883e`), `.element-row-info`,

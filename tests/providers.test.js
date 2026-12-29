@@ -114,6 +114,7 @@ test('Ollama adapter: /api/tags e /api/chat com tools/options', async () => {
   await withFetch(async (url, init) => {
     calls.push({ url, init });
     if (url.endsWith('/api/tags')) return jsonRes({ models: [{ name: 'llama3.1' }] });
+    if (url.endsWith('/api/ps')) return jsonRes({ models: [{ name: 'llama3.1', context_length: 4096 }] });
     return jsonRes({ message: { role: 'assistant', content: 'ok' } });
   }, async () => {
     const config = { baseUrl: 'http://localhost:11434', apiKey: '', headers: {}, timeoutMs: 5000 };
@@ -121,7 +122,8 @@ test('Ollama adapter: /api/tags e /api/chat com tools/options', async () => {
     assert.deepEqual(await ollamaList(config, def), ['llama3.1']);
     const msg = await ollamaChat(config, def, [{ role: 'user', content: 'oi' }], 'llama3.1', { tools: [{ type: 'function', function: { name: 'ping' } }], maxTokens: 64 });
     assert.equal(msg.content, 'ok');
-    const body = JSON.parse(calls[1].init.body);
+    const chatCall = calls.find((c) => c.url.endsWith('/api/chat'));
+    const body = JSON.parse(chatCall.init.body);
     assert.equal(body.tools[0].function.name, 'ping');
     assert.equal(body.options.num_predict, 64);
   });

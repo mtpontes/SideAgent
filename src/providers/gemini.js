@@ -1,6 +1,7 @@
 // Adapter Google Gemini (Generative Language API).
 import { TOOLS } from '../core/tools.js';
 import { buildGeminiBody, fromGeminiResponse } from '../core/gemini.js';
+import { extractContextWindowFromModelObject } from '../core/model-context.js';
 import { ProviderError } from '../core/provider-errors.js';
 import { providerFetchJson, providerHeaders } from './http.js';
 
@@ -14,16 +15,25 @@ function geminiHeaders(config) {
   return headers;
 }
 
-export async function listModels(config, def) {
+export async function listModelInfos(config, def) {
   const url = `${geminiBase(config)}/v1beta/models`;
   const data = await providerFetchJson({
     url, method: 'GET', headers: geminiHeaders(config), timeoutMs: Math.min(config.timeoutMs || 30000, 8000),
     label: def.label, secrets: [config.apiKey],
   });
-  return (data?.models || [])
-    .filter((m) => !Array.isArray(m.supportedGenerationMethods) || m.supportedGenerationMethods.includes('generateContent'))
-    .map((m) => String(m.name || '').replace(/^models\//, ''))
-    .filter(Boolean);
+  const out = [];
+  for (const m of Array.isArray(data?.models) ? data.models : []) {
+    if (Array.isArray(m?.supportedGenerationMethods) && !m.supportedGenerationMethods.includes('generateContent')) continue;
+    const id = String(m?.name || '').replace(/^models\//, '');
+    if (!id) continue;
+    const contextWindow = extractContextWindowFromModelObject(m);
+    out.push({ id, ...(contextWindow ? { contextWindow } : {}) });
+  }
+  return out;
+}
+
+export async function listModels(config, def) {
+  return (await listModelInfos(config, def)).map((m) => m.id);
 }
 
 export async function chat(config, def, messages, model, options = {}) {

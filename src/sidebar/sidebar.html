@@ -157,6 +157,7 @@
               </div>
               <div id="element-list" class="element-list" hidden></div>
             </div>
+            <div id="context-meter" class="context-meter" hidden></div>
             <div id="status-line" class="status-line" hidden>
               <span id="typing-dots" class="typing-dots" aria-hidden="true" hidden><span></span><span></span><span></span></span>
               <span id="status-text" role="status" aria-live="polite"></span>
@@ -207,6 +208,30 @@
             <span>Tema</span>
             <select id="theme-select" class="select" aria-label="Tema"></select>
           </label>
+          <label class="settings-row">
+            <span>Gerenciar contexto automaticamente por modelo</span>
+            <input id="context-budget-enabled" type="checkbox" class="switch-input" aria-label="Gerenciar contexto automaticamente por modelo">
+          </label>
+          <div class="settings-row settings-row-column context-summary-row">
+            <span id="context-status">Contexto: gerenciamento desligado</span>
+            <div class="settings-actions">
+              <button id="context-diagnostic-btn" class="btn-secondary btn-small" type="button">Diagnostico de contexto</button>
+            </div>
+          </div>
+          <div class="context-panel">
+            <div class="section-title">Contexto do modelo atual</div>
+            <div id="context-model-info" class="muted">Sem modelo selecionado</div>
+            <div class="context-override-grid">
+              <label class="field-label">Janela (tokens)<input id="context-override-window" class="text-input" type="number" min="512" max="10000000" placeholder="auto/detectado"></label>
+              <label class="field-label">Saida maxima<input id="context-override-output" class="text-input" type="number" min="64" placeholder="4096"></label>
+              <label class="field-label">Teto de entrada<input id="context-override-input" class="text-input" type="number" min="512" placeholder="auto"></label>
+            </div>
+            <div class="settings-actions">
+              <button id="context-override-save" class="btn-secondary btn-small" type="button">Salvar override</button>
+              <button id="context-override-remove" class="btn-ghost btn-small" type="button">Remover override</button>
+            </div>
+          </div>
+          <pre id="context-diagnostic-output" class="preview-box context-diagnostic" hidden></pre>
           <label class="settings-row">
             <span>Atualizar contexto de pagina automaticamente</span>
             <input id="auto-refresh" type="checkbox" class="switch-input" aria-label="Atualizar contexto de pagina automaticamente">

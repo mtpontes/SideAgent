@@ -40,6 +40,7 @@ src/
     chats.js                   titulos, preview, ordenacao/busca, indice, export/import
     element-selection.js       normalizacao/rotulo/limites de elementos selecionados
     markdown.js                parser minimo para mensagens do agente
+    model-context.js           janela/catalogo/override, estimativa de tokens, budgeter
   providers/
     index.js                   PROVIDERS (registry) + getProvider; ordem = ordem na UI
     ollama.js                  adapter Ollama (API nativa, localhost:11434)
@@ -50,6 +51,7 @@ src/
     ui.js                      refs DOM + render (mensagens, status, selects, modal)
     chats-view.js              lista/historico de chats e cabecalho da conversa
     elements-view.js           barra/lista de elementos selecionados (picker)
+    context-config.js          flag ui:contextBudget e overrides context:modelOverrides
     agent.js                   loop de tool calls (provider-agnostic, testavel)
     page.js                    injecao do content script, sendToPage, screenshot, tool call
     storage.js                 store multi-chat em chrome.storage.local + migracao
@@ -263,6 +265,34 @@ content/execute_script
   a politica anterior.
 - Resultados/dados de pagina continuam nao-confiaveis (anti-injection no prompt);
   `page.js` normaliza `{ error }` de roteamento para `{ success:false, error }`.
+
+## Contexto por modelo (branch feat/context-budget)
+
+- Desligado por padrao (`ui:contextBudget = false`): o pipeline de envio permanece igual
+  ao comportamento anterior; o diagnostico funciona apenas como leitura.
+- Metadata (`src/core/model-context.js`): `{ providerId, modelId, contextWindow,
+  maxOutputTokens, maxInputTokens, source, confidence }`; precedencia manual > provider >
+  catalogo > fallback estimado (local 32000, nuvem 128000). Overrides em
+  `context:modelOverrides` (chave `providerId::modelId`).
+- Descoberta: `providers/*` expoem `listModelInfos` (mantendo `listModels` retornando IDs):
+  Ollama usa `/api/ps` (`context_length` carregado), Gemini/Anthropic/OpenAI-compatible
+  parseiam campos extras (`extractContextWindowFromModelObject`); OpenAI oficial nao expoe
+  janela e cai em catalogo/override.
+- Estimativa conservadora: `chars/3` + overhead por mensagem/tool; tools schemas contados;
+  orcamento `min(contextWindow - reservaSaida - margem, maxInputTokens)`; se custo fixo
+  estourar, reduz tools opcionais (MCP/skills/scripts antes das de pagina).
+- `buildContextBudget` e chamado a cada iteracao do provider em `runAgentLoop` quando a
+  flag esta ligada: mantem mensagem atual, contexto de pagina mais recente, turnos recentes
+  com grupos `assistant tool_calls + tool results` atomicos, limita tool results conforme a
+  janela, omite antigos e adiciona nota de compactacao deterministica. Historico salvo no
+  chat nunca e alterado.
+- Troca de modelo: cada turno captura `contextMeta`; o proximo turno recalcula a view para
+  a nova janela (aviso pelo medidor/diagnostico). Erros `CONTEXT_LENGTH_EXCEEDED` tentam
+  novamente com escalas 0.75 e 0.5 antes de reportar erro.
+- UI: Config ganha toggle, status, diagnostico textual e overrides (janela/saida/teto);
+  chat ganha `#context-meter` quando ligado; titulo do select de modelo mostra a janela.
+- Testes: `tests/context-budget.test.js`, `tests/context-agent.test.js`, `tests/providers.test.js`
+  (metadados Ollama) e harness CDP da flag/diagnostico/override.
 
 ## Picker de elementos (Fase 6)
 

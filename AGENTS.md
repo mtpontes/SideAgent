@@ -57,8 +57,8 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
   calls puro: sem DOM/chrome, testavel), `page.js` (injecao do content script,
   sendToPage, screenshot), `storage.js` (store multi-chat em storage.local).
 - `src/sidebar/` novos modulos: `chats-view.js` (lista/thread), `elements-view.js`
-  (barra/lista do picker), `dropdown.js` (selects custom), `tool-router.js`
-  (page/userscript/skill/MCP),
+  (barra/lista do picker), `dropdown.js` (selects custom), `context-config.js`
+  (flag/overrides de contexto por modelo), `tool-router.js` (page/userscript/skill/MCP),
   `tool-capability.js` (cache/probe de tool calling por modelo), `skills-store.js`,
   `skills-view.js`, `skill-tools.js`, `mcp-tools.js`, `mcp-view.js`.
 - `src/background/mcp/` - `manager.js` (config MCP, conexoes HTTP/stdio, discovery,

@@ -29,6 +29,10 @@ import { initProvidersView, refreshProvidersView } from './providers-view.js';
 import * as chatsView from './chats-view.js';
 import { initDropdowns } from './dropdown.js';
 import * as elementsView from './elements-view.js';
+import {
+  initContextConfig, setContextBudgetEnabled, getModelOverride, saveModelOverride, removeModelOverride,
+} from './context-config.js';
+import { resolveModelMeta, buildContextBudget, formatTokenCount, DEFAULT_MAX_OUTPUT } from '../core/model-context.js';
 import { normalizeSelections } from '../core/element-selection.js';
 import { initTheme } from '../shared/theme.js';
 import { MSG, PAGE_CONTEXT_PREFIX, LIMITS } from '../shared/constants.js';
@@ -63,6 +67,9 @@ let autoExecuteScripts = false;
 let autoSaveScripts = false;
 let autoRefreshTimer = null;
 let lastContextSignature = '';
+let contextEnabled = false;
+let discoveredModelMeta = new Map();
+let lastContextStats = null;
 let pickerActive = false;
 let selectedElements = [];
 let probeInFlight = null;
@@ -113,6 +120,7 @@ function renderActiveChat() {
     else if (m.role === 'assistant' && m.content) ui.addMessage('agent', m.content);
   }
   addWelcomeIfEmpty();
+  refreshContextUi();
 }
 
 async function persistActiveChat(id = activeChatId, messages = conversationHistory) {
@@ -693,7 +701,7 @@ function setConnectionState(state, providerId, model, detail = '') {
 async function loadModels({ preferredModel = null } = {}) {
   const provider = getProvider(els.providerSelect.value);
   setConnectionState('loading', provider.id, null);
-  const health = await provider.listModels();
+  const health = await provider.listModelInfos();
 
   if (!health.ok) {
     currentModel = null;
@@ -709,7 +717,12 @@ async function loadModels({ preferredModel = null } = {}) {
     return;
   }
 
-  let models = Array.isArray(health.models) ? health.models.slice() : [];
+  const infos = Array.isArray(health.models) ? health.models : [];
+  for (const info of infos) {
+    if (!info?.id) continue;
+    discoveredModelMeta.set(`${provider.id}::${info.id}`, info);
+  }
+  let models = infos.map((info) => info.id).filter(Boolean);
   const fallbackModel = provider.config?.defaultModel || '';
   if (fallbackModel && !models.includes(fallbackModel)) models.unshift(fallbackModel);
   if (models.length === 0) {
@@ -732,6 +745,8 @@ async function loadModels({ preferredModel = null } = {}) {
   currentModel = els.modelSelect.value;
   setConnectionState('online', provider.id, currentModel);
   await saveLastProviderModel(provider.id, currentModel);
+  syncContextOverrideFields();
+  refreshContextUi();
   syncCapabilityStatus().then(() => ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus())).catch(() => {});
 }
 
@@ -745,9 +760,210 @@ async function handleProviderConfigChange() {
   ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus()).catch(() => {});
 }
 
+// --- Contexto por modelo (flag + diagnostico) ---
+
+const CONTEXT_SOURCE_LABELS = {
+  manual: 'manual',
+  provider: 'detectado',
+  catalog: 'catalogo',
+  fallback: 'estimado',
+};
+
+function contextSourceLabel(meta) {
+  const label = CONTEXT_SOURCE_LABELS[meta?.source] || meta?.source || 'estimado';
+  return meta?.confidence === 'low' ? `${label} (baixa confianca)` : label;
+}
+
+function resolveCurrentModelMeta(providerId = els.providerSelect?.value || '', modelId = currentModel || els.modelSelect?.value || '') {
+  const provider = getProvider(providerId);
+  let local = Boolean(provider.local);
+  try {
+    const cfg = provider.config;
+    if (cfg && typeof cfg.local === 'boolean') local = cfg.local;
+  } catch { /* usa def */ }
+  const discovered = discoveredModelMeta.get(`${providerId}::${modelId}`) || null;
+  return resolveModelMeta({
+    providerId,
+    modelId,
+    local,
+    discovered,
+    override: getModelOverride(providerId, modelId),
+  });
+}
+
+function previewContextStats(meta) {
+  try {
+    return buildContextBudget({
+      model: meta,
+      systemPrompt: SYSTEM_PROMPT,
+      tools: TOOLS,
+      history: conversationHistory,
+    }).stats;
+  } catch {
+    return null;
+  }
+}
+
+function updateContextMeter(stats) {
+  const el = els.contextMeter;
+  if (!el) return;
+  if (!contextEnabled || !currentModel) {
+    el.hidden = true;
+    return;
+  }
+  const meta = resolveCurrentModelMeta();
+  const st = stats && stats.providerId === meta.providerId && stats.modelId === meta.modelId
+    ? stats
+    : previewContextStats(meta);
+  if (!st) { el.hidden = true; return; }
+  const pct = Math.round((Number(st.utilization) || 0) * 100);
+  const parts = [`Contexto: ~${formatTokenCount(st.estimatedInputTokens)} / ${formatTokenCount(st.inputBudget)} (${pct}%)`];
+  if (st.omittedMessages > 0) parts.push(`${st.omittedMessages} msgs fora`);
+  if (st.source === 'fallback') parts.push('janela estimada');
+  el.textContent = parts.join(' ? ');
+  el.hidden = false;
+  el.classList.toggle('is-over', !st.fits);
+  el.classList.toggle('is-warning', st.fits && pct >= 80);
+  el.title = [
+    `Modelo: ${meta.providerId}/${meta.modelId}`,
+    `Janela: ${meta.contextWindow} (${contextSourceLabel(meta)})`,
+    `Orcamento de entrada: ${st.inputBudget} tokens (saida reservada ${st.reserveOutput}, margem ${st.marginTokens})`,
+    `Estimado: ${st.estimatedInputTokens} tokens (${pct}%)`,
+    st.omittedMessages > 0 ? `${st.omittedMessages} mensagens antigas fora deste envio` : null,
+    st.toolsPruned?.length ? `Tools reduzidas: ${st.toolsPruned.join(', ')}` : null,
+  ].filter(Boolean).join('\n');
+}
+
+function refreshContextUi(stats = null) {
+  const meta = resolveCurrentModelMeta();
+  const hasModel = Boolean(currentModel && els.modelSelect?.value);
+  if (els.contextModelInfo) {
+    els.contextModelInfo.textContent = hasModel
+      ? `${meta.providerId} / ${meta.modelId} ? janela ${formatTokenCount(meta.contextWindow)} (${contextSourceLabel(meta)}) ? saida ${formatTokenCount(meta.maxOutputTokens)} ? teto ${meta.maxInputTokens ? formatTokenCount(meta.maxInputTokens) : 'auto'}`
+      : 'Sem modelo selecionado';
+  }
+  if (els.contextStatus) {
+    els.contextStatus.textContent = contextEnabled
+      ? `Contexto: gerenciamento ligado${hasModel ? ` ? janela ${formatTokenCount(meta.contextWindow)} (${contextSourceLabel(meta)})` : ''}`
+      : 'Contexto: gerenciamento desligado (envio atual inalterado; diagnostico disponivel)';
+  }
+  if (hasModel && els.modelSelect) {
+    const title = `Modelo | contexto ${formatTokenCount(meta.contextWindow)} (${contextSourceLabel(meta)})`;
+    els.modelSelect.title = title;
+    els.modelSelect.setAttribute('title', title);
+  }
+  updateContextMeter(stats);
+}
+
+function syncContextOverrideFields(meta = resolveCurrentModelMeta()) {
+  const providerId = els.providerSelect?.value || '';
+  const modelId = currentModel || els.modelSelect?.value || '';
+  const ov = modelId ? getModelOverride(providerId, modelId) : null;
+  if (els.contextOverrideWindow) {
+    els.contextOverrideWindow.value = ov?.contextWindow ?? '';
+    els.contextOverrideWindow.placeholder = `auto ${formatTokenCount(meta.contextWindow)} (${contextSourceLabel(meta)})`;
+  }
+  if (els.contextOverrideOutput) {
+    els.contextOverrideOutput.value = ov?.maxOutputTokens ?? '';
+    els.contextOverrideOutput.placeholder = String(DEFAULT_MAX_OUTPUT);
+  }
+  if (els.contextOverrideInput) {
+    els.contextOverrideInput.value = ov?.maxInputTokens ?? '';
+    els.contextOverrideInput.placeholder = 'auto';
+  }
+}
+
+function formatContextDiagnostic(stats, meta) {
+  const lines = [
+    `Gerenciamento: ${contextEnabled ? 'LIGADO (adaptando envios)' : 'DESLIGADO (somente diagnostico; envio atual inalterado)'}`,
+    `Modelo: ${meta.providerId} / ${meta.modelId}`,
+    `Origem: ${meta.local ? 'local' : 'nuvem'} ? janela ${meta.contextWindow} tokens (${contextSourceLabel(meta)})`,
+    `Reserva saida: ${stats.reserveOutput} tokens (max solicitado ${stats.maxOutputTokens}) ? margem ${stats.marginTokens} tokens`,
+    `Orcamento de entrada: ${stats.inputBudget} tokens${stats.maxInputTokens ? ` (teto manual ${stats.maxInputTokens})` : ''} ? escala ${stats.budgetScale}`,
+    `Fixo: system ${stats.systemTokens} + tools ${stats.toolsTokens} = ${stats.fixedTokens} tokens`,
+    `Tools: ${stats.toolsUsed}/${stats.toolsTotal} incluidas${stats.toolsPruned.length ? ` ? reduzidas: ${stats.toolsPruned.join(', ')}` : ''}`,
+    `Contexto de pagina: ${stats.pageContextTokens} tokens`,
+    `Historico enviado: ${stats.includedMessages}/${stats.totalMessages} mensagens ? ${stats.historyTokens} tokens`,
+    `Mensagens antigas fora: ${stats.omittedMessages}${stats.compactionApplied ? ' ? nota de compactacao aplicada' : ''}`,
+    `Resultado das tools limitado a ${stats.toolResultCap} chars nesta janela`,
+    `Estimativa de entrada: ${stats.estimatedInputTokens} / ${stats.inputBudget} tokens (${Math.round(stats.utilization * 100)}%) ? cabe: ${stats.fits ? 'sim' : 'NAO'}`,
+  ];
+  return lines.join('\n');
+}
+
+async function renderContextDiagnostic() {
+  const out = els.contextDiagnosticOutput;
+  if (!out) return;
+  if (!currentModel) {
+    out.textContent = 'Nenhum modelo selecionado.';
+    out.hidden = false;
+    return;
+  }
+  try {
+    const turn = await buildTurnParams();
+    const meta = resolveCurrentModelMeta();
+    const built = buildContextBudget({
+      model: meta,
+      systemPrompt: turn.systemPrompt,
+      tools: turn.tools,
+      history: conversationHistory,
+    });
+    out.textContent = formatContextDiagnostic(built.stats, meta);
+    out.hidden = false;
+    if (contextEnabled) {
+      lastContextStats = built.stats;
+      refreshContextUi(built.stats);
+    }
+  } catch (e) {
+    out.textContent = `Erro ao gerar diagnostico: ${String(e?.message || e)}`;
+    out.hidden = false;
+  }
+}
+
 // --- Configuracoes ---
 
 async function initSettings() {
+  const contextCfg = await initContextConfig();
+  contextEnabled = contextCfg.enabled;
+  if (els.contextBudgetInput) {
+    els.contextBudgetInput.checked = contextEnabled;
+    els.contextBudgetInput.addEventListener('change', async () => {
+      contextEnabled = els.contextBudgetInput.checked;
+      try { await setContextBudgetEnabled(contextEnabled); } catch { /* ignore */ }
+      lastContextStats = null;
+      refreshContextUi();
+      syncContextOverrideFields();
+      ui.setStatus(contextEnabled ? 'Gerenciamento de contexto ativado' : 'Gerenciamento de contexto desativado');
+      setTimeout(() => ui.setStatus('Pronto'), 1800);
+      if (els.contextDiagnosticOutput && !els.contextDiagnosticOutput.hidden) void renderContextDiagnostic();
+    });
+  }
+  els.contextDiagnosticBtn?.addEventListener('click', () => { void renderContextDiagnostic(); });
+  els.contextOverrideSave?.addEventListener('click', async () => {
+    if (!currentModel) return;
+    const providerId = els.providerSelect.value;
+    const patch = {
+      contextWindow: els.contextOverrideWindow?.value || '',
+      maxOutputTokens: els.contextOverrideOutput?.value || '',
+      maxInputTokens: els.contextOverrideInput?.value || '',
+    };
+    try { await saveModelOverride(providerId, currentModel, patch); } catch { /* ignore */ }
+    lastContextStats = null;
+    syncContextOverrideFields();
+    refreshContextUi();
+    ui.setStatus('Contexto do modelo salvo');
+    setTimeout(() => ui.setStatus('Pronto'), 1600);
+  });
+  els.contextOverrideRemove?.addEventListener('click', async () => {
+    if (!currentModel) return;
+    try { await removeModelOverride(els.providerSelect.value, currentModel); } catch { /* ignore */ }
+    lastContextStats = null;
+    syncContextOverrideFields();
+    refreshContextUi();
+    ui.setStatus('Override de contexto removido');
+    setTimeout(() => ui.setStatus('Pronto'), 1600);
+  });
+
   els.autoRefreshInput.addEventListener('change', async () => {
     autoRefreshEnabled = els.autoRefreshInput.checked;
     try {
@@ -943,6 +1159,8 @@ async function processUserMessage(userText) {
     const endpoint = providerEndpoint(providerId);
     const skillSession = { skillCache: new Map(), skillReadChars: 0 };
     const mcpToolInfo = turn.mcpToolInfo || {};
+    const turnContextEnabled = contextEnabled;
+    const turnContextMeta = turnContextEnabled ? resolveCurrentModelMeta(providerId, currentModel) : null;
 
     await runAgentLoop({
       provider,
@@ -950,6 +1168,8 @@ async function processUserMessage(userText) {
       history,
       tools: turn.tools,
       systemPrompt: turn.systemPrompt,
+      contextEnabled: turnContextEnabled,
+      contextMeta: turnContextMeta,
       executeTool: (tc) => executeToolCall(tc, { tabId: currentTabId, skillSession }),
       isCancelled: () => cancelRequested,
       permissions: {
@@ -970,6 +1190,13 @@ async function processUserMessage(userText) {
         onAssistant: (text) => ui.addMessage('agent', text),
         onError: (text) => ui.addMessage('error', text),
         onStatus: (text) => ui.setStatus(text),
+        onContextBudget: (stats) => {
+          lastContextStats = stats;
+          refreshContextUi(stats);
+        },
+        onContextRetry: ({ scale }) => {
+          ui.setStatus(`Contexto excedido pelo modelo; reduzindo orcamento (${Math.round(scale * 100)}%)`);
+        },
         onToolCalls: () => { markRuntimeToolUse(providerId, currentModel, endpoint).then(() => syncCapabilityStatus()).catch(() => {}); },
         onProviderError: (e) => {
           if (e?.code === 'TOOLS_UNSUPPORTED') {
@@ -988,6 +1215,8 @@ async function processUserMessage(userText) {
     ui.setProcessing(false);
     chatsView.setBusy(false);
     elementsView.setBusy(false);
+    lastContextStats = null;
+    refreshContextUi();
     ui.setStatus('Pronto');
   }
 }
@@ -997,6 +1226,8 @@ async function processUserMessage(userText) {
 els.providerSelect.addEventListener('change', async () => {
   ui.setStatus('Carregando modelos...');
   await loadModels();
+  syncContextOverrideFields();
+  refreshContextUi();
   await syncCapabilityStatus();
   ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus()).catch(() => {});
   ui.setStatus(currentModel
@@ -1012,6 +1243,10 @@ els.modelSelect.addEventListener('change', async () => {
     setConnectionState('online', els.providerSelect.value, currentModel);
     await saveLastProviderModel(els.providerSelect.value, currentModel);
   }
+  lastContextStats = null;
+  syncContextOverrideFields();
+  refreshContextUi();
+  if (els.contextDiagnosticOutput && !els.contextDiagnosticOutput.hidden) void renderContextDiagnostic();
   await syncCapabilityStatus();
   ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus()).catch(() => {});
   ui.setStatus(`Modelo: ${currentModel}`);

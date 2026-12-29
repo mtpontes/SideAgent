@@ -2,13 +2,40 @@
 import { TOOLS } from '../core/tools.js';
 import { providerFetchJson, providerHeaders, joinUrl } from './http.js';
 
-export async function listModels(config, def) {
+export async function listModelInfos(config, def) {
   const url = joinUrl(config.baseUrl, '/api/tags');
+  const headers = providerHeaders(config, { Accept: 'application/json' });
   const data = await providerFetchJson({
-    url, method: 'GET', headers: providerHeaders(config, { Accept: 'application/json' }),
+    url, method: 'GET', headers,
     timeoutMs: Math.min(config.timeoutMs || 30000, 4000), label: def.label, secrets: [config.apiKey],
   });
-  return (data?.models || []).map((m) => m.name).filter((name) => typeof name === 'string' && name);
+  const loaded = new Map();
+  try {
+    const psUrl = joinUrl(config.baseUrl, '/api/ps');
+    const ps = await providerFetchJson({
+      url: psUrl, method: 'GET', headers,
+      timeoutMs: Math.min(config.timeoutMs || 30000, 2000), label: def.label, secrets: [config.apiKey],
+    });
+    for (const item of Array.isArray(ps?.models) ? ps.models : []) {
+      const name = item?.name || item?.model;
+      const ctx = Number(item?.context_length);
+      if (typeof name === 'string' && Number.isFinite(ctx) && ctx >= 512) {
+        loaded.set(name, Math.trunc(ctx));
+      }
+    }
+  } catch { /* /api/ps e opcional */ }
+  const out = [];
+  for (const m of Array.isArray(data?.models) ? data.models : []) {
+    const name = m?.name;
+    if (typeof name !== 'string' || !name) continue;
+    const contextWindow = loaded.get(name) || loaded.get(String(name).replace(/:latest$/, ''));
+    out.push({ id: name, ...(contextWindow ? { contextWindow } : {}) });
+  }
+  return out;
+}
+
+export async function listModels(config, def) {
+  return (await listModelInfos(config, def)).map((m) => m.id);
 }
 
 export async function chat(config, def, messages, model, options = {}) {

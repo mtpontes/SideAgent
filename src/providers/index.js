@@ -48,18 +48,25 @@ function createProvider(def) {
     get activePreset() {
       return presetById(def.id, getProviderConfig(def.id).preset);
     },
-    async listModels() {
+    async listModelInfos() {
       const config = getProviderConfig(def.id);
       if (config.baseUrlError) return { ok: false, error: config.baseUrlError, code: 'PROVIDER_INVALID_URL' };
       if (requiresKeyFor(def, config) && !config.apiKey) {
         return { ok: false, error: `${def.label}: configure a API key em Provedores`, code: 'PROVIDER_NOT_CONFIGURED' };
       }
       try {
-        const models = await adapter.listModels(config, def);
-        return { ok: true, models };
+        const infos = typeof adapter.listModelInfos === 'function'
+          ? await adapter.listModelInfos(config, def)
+          : (await adapter.listModels(config, def)).map((id) => ({ id }));
+        return { ok: true, models: infos };
       } catch (e) {
         return { ok: false, error: providerErrorMessage(e), code: e?.code || 'PROVIDER_ERROR' };
       }
+    },
+    async listModels() {
+      const res = await this.listModelInfos();
+      if (!res.ok) return res;
+      return { ok: true, models: res.models.map((m) => m.id) };
     },
     async chat(messages, model, options = {}) {
       const config = getProviderConfig(def.id);
