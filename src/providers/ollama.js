@@ -1,6 +1,7 @@
 // Provider Ollama (API nativa local) como adapter no contrato de providers.
 // ponytail: sem SDK — fetch direto, o minimo necessario.
 import { TOOLS } from '../core/tools.js';
+import { classifyProviderHttpError } from '../core/provider-errors.js';
 
 const OLLAMA_HOST = 'http://localhost:11434';
 
@@ -22,21 +23,20 @@ export const ollama = {
     }
   },
 
-  async chat(messages, model) {
+  async chat(messages, model, options = {}) {
+    const tools = options.tools ?? TOOLS;
+    const payload = { model, messages, stream: false };
+    if (Array.isArray(tools) && tools.length) payload.tools = tools;
+    if (options.maxTokens) payload.options = { num_predict: options.maxTokens };
     const res = await fetch(`${OLLAMA_HOST}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        messages,
-        tools: TOOLS,
-        stream: false,
-      }),
+      body: JSON.stringify(payload),
     });
 
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`Ollama error ${res.status}: ${text}`);
+      throw classifyProviderHttpError(res.status, text, 'Ollama');
     }
 
     const data = await res.json();

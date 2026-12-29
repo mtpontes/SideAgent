@@ -9,7 +9,7 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 - **Tool calls nativas**: clique, digitar, extrair texto, screenshot e script customizado
 - **Modelos dinamicos**: lista automaticamente os modelos disponiveis em cada provider
 - **Contexto de pagina**: o agente ve automaticamente a pagina onde esta
-- **Navegacao por rail**: painel lateral fixo com telas Chat, Scripts e Config
+- **Navegacao por rail**: painel lateral fixo com telas Chat, Scripts, Skills, MCP e Config
 - **Multiplos chats**: historico de conversas com lista, busca, fixar, arquivar, duplicar,
   renomear, excluir, exportar/importar JSON e migracao do historico antigo; cada chat tem
   seu proprio contexto e o rail lembra a tela/conversa/script abertos
@@ -24,6 +24,15 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
   edita e depura userscripts (com confirmacao de alto risco e logs via `GM_log`);
   interceptacao automatica de `.user.js` (pagina de instalacao propria, com toggle na tela
   Config) e suporte a `GM_audio`/`window.onurlchange`
+- **Skills**: tela propria para criar/importar/editar/exportar skills (`SKILL.md` +
+  arquivos de referencia); o agente recebe indice compacto no prompt e usa tools
+  `list_skills`/`read_skill`/`read_skill_file` + mutacoes confirmadas
+- **MCP (cliente)**: tela propria para servidores MCP HTTP/SSE e stdio (via bridge local
+  `node mcp/bridge.mjs --port 8765 --token <token>`, Node 22 sem dependencias); tools
+  dinamicas `mcp__servidor__tool` com politica ask/allow/deny, resources/prompts e auditoria
+- **Tool capability por modelo**: probe de tool calling persistido por provider/modelo;
+  quando o modelo nao suporta, skills e MCP ficam desativados apenas para ele (troque de
+  modelo ou reteste em Config)
 
 ## Instalacao
 

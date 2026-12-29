@@ -413,3 +413,54 @@ test('permissoes automaticas ignoram confirmacao apenas para as tools liberadas'
   assert.equal(confirmed, 0);
   assert.equal(executed, 1);
 });
+
+test('toolPolicy: deny bloqueia sem confirmar/executar; allow e ask funcionam', async () => {
+  const run = async (policy) => {
+    let step = 0;
+    let executed = 0;
+    let confirmed = 0;
+    let seenTools = null;
+    const provider = {
+      id: 'fake',
+      async chat(messages, model, options = {}) {
+        seenTools = options.tools || null;
+        step++;
+        if (step === 1) return toolCallResponse('c1', 'mcp__srv__echo', '{"text":"oi"}');
+        return { role: 'assistant', content: 'ok' };
+      },
+    };
+    const history = [{ role: 'user', content: 'x' }];
+    await runAgentLoop({
+      provider,
+      model: 'm',
+      history,
+      tools: [{ type: 'function', function: { name: 'mcp__srv__echo', description: 'echo', parameters: { type: 'object' } } }],
+      systemPrompt: 'SYS',
+      executeTool: async () => { executed++; return { success: true, content: 'ok' }; },
+      isCancelled: () => false,
+      toolPolicy: async () => policy,
+      confirmAction: async () => { confirmed++; return true; },
+    });
+    return { executed, confirmed, seenTools, history };
+  };
+  const denied = await run('deny');
+  assert.equal(denied.executed, 0);
+  assert.equal(denied.confirmed, 0);
+  assert.match(denied.history.find((m) => m.role === 'tool').content, /politica/);
+  const allowed = await run('allow');
+  assert.equal(allowed.executed, 1);
+  assert.equal(allowed.confirmed, 0);
+  assert.equal(allowed.seenTools[0].function.name, 'mcp__srv__echo');
+  const asked = await run('ask');
+  assert.equal(asked.executed, 1);
+  assert.equal(asked.confirmed, 1);
+});
+
+test('permissoes: tools de mutacao de skill sao de alto risco', () => {
+  const call = (name) => ({ function: { name, arguments: '{}' } });
+  assert.equal(isHighRiskToolCall(call('create_skill')), true);
+  assert.equal(isHighRiskToolCall(call('update_skill')), true);
+  assert.equal(isHighRiskToolCall(call('delete_skill')), true);
+  assert.equal(isHighRiskToolCall(call('toggle_skill')), true);
+  assert.equal(isHighRiskToolCall(call('read_skill')), false);
+});

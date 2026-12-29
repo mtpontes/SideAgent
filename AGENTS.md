@@ -56,6 +56,12 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
   `chats-view.js` (lista/historico e cabecalho da conversa), `agent.js` (loop de tool
   calls puro: sem DOM/chrome, testavel), `page.js` (injecao do content script,
   sendToPage, screenshot), `storage.js` (store multi-chat em storage.local).
+- `src/sidebar/` novos modulos: `tool-router.js` (page/userscript/skill/MCP),
+  `tool-capability.js` (cache/probe de tool calling por modelo), `skills-store.js`,
+  `skills-view.js`, `skill-tools.js`, `mcp-tools.js`, `mcp-view.js`.
+- `src/background/mcp/` - `manager.js` (config MCP, conexoes HTTP/stdio, discovery,
+  policies/auditoria, tools dinamicas) e `http-client.js`; `mcp/bridge.mjs` e o sidecar
+  Node 22 sem dependencias para servidores stdio (localhost + token).
 - `src/background/` - `index.js` (service worker ES module: abre side panel no clique,
   configureWorld, roteador HANDLERS) e `exec-script.js` (execucao via `chrome.userScripts`
   no mundo USER_SCRIPT; ponto de extensao da fase 2).
@@ -67,7 +73,10 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
   API nativa em `http://localhost:11434`. Basalt: API estilo Anthropic em
   `http://127.0.0.1:8090` (endpoint `/v1/messages`, header `x-api-key: basalt`).
 - `src/core/` - logica pura: `tools.js` (TOOLS + SYSTEM_PROMPT), `anthropic.js`
-  (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite do historico).
+  (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite do historico),
+  `skills.js`, `mcp-protocol.js`, `tool-capability.js`, `provider-errors.js`.
+  `toolCapabilities` (storage.local) guarda probe por provider/modelo; modelo
+  `unsupported` nao recebe skills/MCP no turno.
 - `src/shared/constants.js` - tipos de mensagem (MSG), caminho do content script, chaves
   de storage e limites.
 - `src/core/userscript-*.js` + `gm-shim.js` - parser/matcher/version/connect/update/config
@@ -108,15 +117,15 @@ por confirmacao de alto risco (`confirmAction` em `agent.js`/`ui.js`).
   historico parcial nao pode quebrar o provider.
 - Contexto de pagina (`[Dados nao-confiaveis...]`) pertence ao chat ativo e e substituido
   pelo refresh; export/import ignora mensagens `system` para nao vazar contexto da pagina.
-- O rail (Chat/Scripts/Config) preserva o estado interno de cada tela ao trocar de tela:
-  Chat mantem thread/lista e o chat aberto; Scripts mantem modo, script no editor e
-  `editSource` nao salvo. `chrome.storage.local` nao exige permissao no manifest.
+- O rail (Chat/Scripts/Skills/MCP/Config) preserva o estado interno de cada tela ao trocar
+  de tela: Chat mantem thread/lista e o chat aberto; Scripts/Skills mantem modo e editor;
+  MCP mantem lista/editor; `chrome.storage.local` nao exige permissao no manifest.
 
 ## Testes
 
 - `npm test` roda `node --test` (Node 22, sem dependencias). Testes em `tests/`.
-- `tests/` cobre conversao Anthropic, sanitizacao/limite de historico e o loop de
-  agente (`src/sidebar/agent.js`).
+- `tests/` cobre conversao Anthropic, historico, chats, markdown, userscripts, skills
+  (core/store/tools), MCP (protocolo/HTTP/sidecar stdio), tool capability e loop do agente.
 - Nao ha lint/typecheck/bundler; validacao final de mudancas de extensao e manual no
   Chrome (reload + tool call + execute_script + historico).
 

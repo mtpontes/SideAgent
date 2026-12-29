@@ -3,6 +3,7 @@
 import { MSG, CONTENT_SCRIPT_PATH } from '../shared/constants.js';
 import { execInPage } from './exec-script.js';
 import { handleUsCommand } from './userscripts/commands.js';
+import { handleMcpCommand, handleMcpEvent } from './mcp/manager.js';
 import { reconcile } from './userscripts/registry.js';
 import { initUpdateAlarm } from './userscripts/update.js';
 import './userscripts/xhr.js';
@@ -72,9 +73,17 @@ const HANDLERS = {
   [MSG.US_CMD](msg, _sender, sendResponse) {
     handleUsCommand(msg).then(sendResponse);
   },
+
+  [MSG.MCP_CMD](msg, _sender, sendResponse) {
+    handleMcpCommand(msg).then(sendResponse);
+  },
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.target === 'sideagent-bg' && msg.type === 'mcp.sseEvent') {
+    handleMcpEvent(msg).catch(() => {});
+    return;
+  }
   const handler = HANDLERS[msg?.type];
   if (!handler) return;
   handler(msg, sender, sendResponse);

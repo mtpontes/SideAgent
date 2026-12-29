@@ -20,6 +20,8 @@ export const els = {
   typingDots: document.getElementById('typing-dots'),
   navChat: document.getElementById('nav-chat'),
   navScripts: document.getElementById('nav-scripts'),
+  navSkills: document.getElementById('nav-skills'),
+  navMcp: document.getElementById('nav-mcp'),
   navConfig: document.getElementById('nav-config'),
   chatView: document.getElementById('chat-view'),
   chatListPanel: document.getElementById('chat-list-panel'),
@@ -38,7 +40,14 @@ export const els = {
   chatImportInput: document.getElementById('chat-import-input'),
   clearChatsBtn: document.getElementById('clear-chats-btn'),
   scriptsView: document.getElementById('scripts-view'),
+  skillsView: document.getElementById('skills-view'),
+  skillsRoot: document.getElementById('skills-root'),
+  mcpView: document.getElementById('mcp-view'),
+  mcpRoot: document.getElementById('mcp-root'),
   configView: document.getElementById('config-view'),
+  capabilityStatus: document.getElementById('tool-capability-status'),
+  capabilityTest: document.getElementById('tool-capability-test'),
+  capabilityClear: document.getElementById('tool-capability-clear'),
   scriptsRoot: document.getElementById('scripts-root'),
   modalRoot: document.getElementById('modal-root'),
 };
@@ -152,6 +161,8 @@ export function showModelMessage(text) {
 const SCREENS = {
   chat: { button: els.navChat, view: els.chatView },
   scripts: { button: els.navScripts, view: els.scriptsView },
+  skills: { button: els.navSkills, view: els.skillsView },
+  mcp: { button: els.navMcp, view: els.mcpView },
   config: { button: els.navConfig, view: els.configView },
 };
 

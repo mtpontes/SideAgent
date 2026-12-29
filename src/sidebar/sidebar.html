@@ -29,6 +29,22 @@
           </svg>
           <span>Scripts</span>
         </button>
+        <button id="nav-skills" class="rail-item" type="button" title="Skills">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"></path>
+          </svg>
+          <span>Skills</span>
+        </button>
+        <button id="nav-mcp" class="rail-item" type="button" title="MCP">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22v-5"></path>
+            <path d="M9 8V2"></path>
+            <path d="M15 8V2"></path>
+            <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"></path>
+          </svg>
+          <span>MCP</span>
+        </button>
         <button id="nav-config" class="rail-item" type="button" title="Configuracoes">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"></path>
@@ -139,9 +155,24 @@
         <div id="scripts-root"></div>
       </div>
 
+      <div id="skills-view" class="view">
+        <div id="skills-root"></div>
+      </div>
+
+      <div id="mcp-view" class="view">
+        <div id="mcp-root"></div>
+      </div>
+
       <div id="config-view" class="view">
         <div class="config-screen">
           <h2 class="view-title">Configuracoes</h2>
+          <div class="settings-row settings-row-column">
+            <span id="tool-capability-status">Tool calling: desconhecido</span>
+            <div class="settings-actions">
+              <button id="tool-capability-test" class="btn-secondary btn-small" type="button">Testar tool calling</button>
+              <button id="tool-capability-clear" class="btn-secondary btn-small" type="button">Esquecer resultado</button>
+            </div>
+          </div>
           <label class="settings-row">
             <span>Tema</span>
             <select id="theme-select" class="select" aria-label="Tema"></select>

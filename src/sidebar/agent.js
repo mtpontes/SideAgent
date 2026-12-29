@@ -2,6 +2,8 @@
 // recebe provider, historico e um executor de tools, e reporta via hooks.
 import { SYSTEM_PROMPT } from '../core/tools.js';
 import { LIMITS } from '../shared/constants.js';
+import { providerErrorMessage } from '../core/provider-errors.js';
+import { isExtendedToolName } from '../core/tool-capability.js';
 
 const HIGH_RISK_TOOLS = new Set([
   'execute_script',
@@ -11,6 +13,10 @@ const HIGH_RISK_TOOLS = new Set([
   'delete_script',
   'toggle_script',
   'apply_update',
+  'create_skill',
+  'update_skill',
+  'delete_skill',
+  'toggle_skill',
 ]);
 
 // Scripts guardados que podem ser criados/atualizados sem confirmacao quando liberado.
@@ -39,6 +45,9 @@ export async function runAgentLoop({
   isCancelled,
   confirmAction,
   permissions = {},
+  tools = null,
+  systemPrompt = null,
+  toolPolicy = null,
   hooks = {},
 }) {
   const {
@@ -46,6 +55,8 @@ export async function runAgentLoop({
     onAssistant = () => {},
     onError = () => {},
     onStatus = () => {},
+    onToolCalls = () => {},
+    onProviderError = () => {},
   } = hooks;
 
   let iteration = 0;
@@ -66,14 +77,15 @@ export async function runAgentLoop({
 
     try {
       const messages = [
-        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'system', content: systemPrompt || SYSTEM_PROMPT },
         ...history,
       ];
 
-      const msg = await provider.chat(messages, model);
+      const msg = await provider.chat(messages, model, tools ? { tools } : {});
       history.push(msg);
 
       if (msg.tool_calls && msg.tool_calls.length > 0) {
+        onToolCalls(msg.tool_calls);
         // ponytail: mesmo batch de tool calls duas vezes seguidas = modelo em loop
         const sig = JSON.stringify(msg.tool_calls.map(tc => [tc.function.name, tc.function.arguments]));
         if (sig === prevToolSig) {
@@ -89,7 +101,20 @@ export async function runAgentLoop({
           const parsedArgs = typeof args === 'string' ? JSON.parse(args) : (args || {});
           onToolCall(`> ${name}(${JSON.stringify(parsedArgs)})`);
 
-          if (confirmAction && isHighRiskToolCall(tc, permissions)) {
+          let decision = null;
+          if (toolPolicy) {
+            try { decision = await toolPolicy(tc, parsedArgs); } catch { decision = null; }
+          }
+          if (!decision) decision = isHighRiskToolCall(tc, permissions) ? 'ask' : 'allow';
+          if (decision === 'deny') {
+            history.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              content: JSON.stringify({ success: false, error: 'Acao bloqueada pela politica de ferramentas' }),
+            });
+            continue;
+          }
+          if (decision === 'ask' && confirmAction) {
             const approved = await confirmAction(tc, parsedArgs);
             if (!approved) {
               // fecha os tool_calls pendentes com erro para manter o historico valido
@@ -118,8 +143,8 @@ export async function runAgentLoop({
             // ponytail: trunca resultados grandes — get_page_context em paginas
             // complexas pode ter 50k+ tokens, explodindo o contexto do modelo
             const content = JSON.stringify(result);
-            const limit = name === 'get_script' || name === 'get_script_logs'
-              ? LIMITS.MAX_SCRIPT_RESULT_CHARS
+            const limit = name === 'get_script' || name === 'get_script_logs' || isExtendedToolName(name)
+              ? LIMITS.MAX_SCRIPT_RESULT_CHARS + 2000
               : LIMITS.MAX_TOOL_RESULT_CHARS;
             const truncated = content.length > limit
               ? content.slice(0, limit) + '... [truncado]'
@@ -141,10 +166,13 @@ export async function runAgentLoop({
       onAssistant(msg.content || '');
       break;
     } catch (e) {
-      if (e.message?.includes('fetch') || e.message?.includes('Failed')) {
+      try { onProviderError(e); } catch { /* ignore */ }
+      if (e?.code === 'TOOLS_UNSUPPORTED') {
+        onError(providerErrorMessage(e));
+      } else if (e.message?.includes('fetch') || e.message?.includes('Failed')) {
         onError(`Erro de conexao com ${provider.id}. Verifique se o servidor esta rodando.`);
       } else {
-        onError(`Erro: ${e.message}`);
+        onError(`Erro: ${providerErrorMessage(e)}`);
       }
       break;
     }

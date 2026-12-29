@@ -2,6 +2,7 @@
 // ponytail: conversao em core/anthropic.js, sem cache/streaming.
 import { TOOLS } from '../core/tools.js';
 import { toAnthropicTools, toAnthropicMessages, fromAnthropicResponse } from '../core/anthropic.js';
+import { classifyProviderHttpError } from '../core/provider-errors.js';
 
 const BASALT_HOST = 'http://127.0.0.1:8090';
 const BASALT_TOKEN = 'basalt';
@@ -24,16 +25,17 @@ export const basalt = {
     }
   },
 
-  async chat(messages, model) {
+  async chat(messages, model, options = {}) {
     const { system, messages: converted } = toAnthropicMessages(messages);
+    const tools = options.tools ?? TOOLS;
 
     const body = {
       model,
       messages: converted,
-      tools: toAnthropicTools(TOOLS),
       system,
-      max_tokens: 4096,
+      max_tokens: options.maxTokens ?? 4096,
     };
+    if (Array.isArray(tools) && tools.length) body.tools = toAnthropicTools(tools);
 
     const res = await fetch(`${BASALT_HOST}/v1/messages`, {
       method: 'POST',
@@ -47,7 +49,7 @@ export const basalt = {
 
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`Basalt error ${res.status}: ${text}`);
+      throw classifyProviderHttpError(res.status, text, 'Basalt');
     }
 
     const data = await res.json();

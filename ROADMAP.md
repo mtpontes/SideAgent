@@ -5,9 +5,9 @@ userscripts MV3 que executa scripts compativeis com Tampermonkey/Violentmonkey
 (instalaveis do GreasyFork e afins) e cujo agente da sidebar consegue criar, editar e
 depurar esses scripts por conversacao, em vez de o usuario codar na mao.
 
-Este arquivo lista apenas o que ainda falta implementar: Fases 4, 6, 7, 8, 9, 10 e 11.
-O historico das fases ja concluidas (0, 1, 2, 3, 5 e 12), descoberta, fontes e decisoes de
-produto fica em `.artifacts/ROADMAP-IMPLEMENTED.md` (nao versionado). A definicao de
+Este arquivo lista apenas o que ainda falta implementar: Fases 4, 6, 7, 8 e 9.
+O historico das fases ja concluidas (0, 1, 2, 3, 5, 10, 11 e 12), descoberta, fontes e
+decisoes de produto fica em `.artifacts/ROADMAP-IMPLEMENTED.md` (nao versionado). A definicao de
 arquitetura vigente esta em `ARCHITECTURE.md`.
 
 ## Sumario das fases pendentes
@@ -26,11 +26,6 @@ arquitetura vigente esta em `ARCHITECTURE.md`.
 - **Fase 9 - Schedules/cron**: agendamento local de fluxos, userscripts, prompts ao
   agente e scripts JS, com historico, notificacoes e opt-in de seguranca.
   Status: nao iniciada.
-- **Fase 10 - Skills do agente**: pacotes `SKILL.md` com instrucoes/arquivos de
-  referencia carregados sob demanda, com UI de importacao/edicao e limites de contexto.
-  Status: nao iniciada.
-- **Fase 11 - Cliente MCP**: consumir servidores MCP HTTP/SSE e stdio (via sidecar)
-  como tools/resources/prompts dinamicos no loop do agente. Status: nao iniciada.
 
 ## Fase 4 - Servidor MCP local para agentes externos (opcional, pos-roadmap)
 
@@ -323,164 +318,6 @@ Comportamento:
   distribuicao entre maquinas, dependencias entre tarefas/pipelines (pos-v1), UI de
   calendario completa.
 
-## Fase 10 - Suporte a skills no agente do browser
-
-Objetivo: permitir que o agente da sidebar use "skills" (pacotes reutilizaveis de
-instrucoes/playbooks) sob demanda, no estilo Claude Code/OpenCode: cada skill tem
-nome, descricao e um corpo markdown com instrucoes, checklists, templates e arquivos
-de referencia; o agente so carrega o conteudo completo quando a tarefa casar com a
-descricao, economizando contexto e permitindo ensinar fluxos recorrentes ao agente
-(ex.: preencher formularios, extrair tabelas, auditar acessibilidade, depurar
-userscript, revisar pagina).
-
-Formato e armazenamento:
-- Skill = pasta/pacote com `SKILL.md` (frontmatter simples `name`, `description`,
-  opcionais `version`, `author`, `tags`, `allowed-tools`?) + arquivos texteis de
-  referencia/templates/exemplos (`references/*.md`, `templates/*`, etc.), sem
-  executaveis/segredos; parser de frontmatter puro em `src/core/skills-*.js` (sem
-  dependencias; YAML minimo ou chave: valor).
-- Armazenamento em `chrome.storage.local` (`skills` registry + conteudo/arquivos por
-  id estavel, enabled, origem `builtin`/`user`/`imported`, tamanhos/limites);
-  importar por arquivo(s) `.md`/pasta (`webkitdirectory` ou drop), colar markdown ou
-  URL (opcional); exportar/remover; editar na UI; skills embutidas de exemplo
-  (opcionais) e possibilidade de desativar todas.
-- UI: aba/secao "Skills" (ou dentro de Scripts/config) com lista (nome, descricao,
-  origem, enabled), visualizar/editar/importar/exportar/remover, criacao manual;
-  confirmacao de alto risco para instalar/editar/remover/ativar skill importada;
-  indicador de tamanho/limite.
-
-Uso pelo agente:
-- Tools (`src/core/tools.js` + roteamento em `userscript-tools`/novo modulo):
-  `list_skills` (nome, descricao, tags), `read_skill({ name })` (SKILL.md completo +
-  lista de arquivos), `read_skill_file({ name, path })` (arquivo de referencia
-  limitado), opcionalmente `create_skill`/`update_skill`/`delete_skill`/
-  `toggle_skill` para o agente criar/editar skills por conversa (com confirmacao e
-  labels de seguranca).
-- Descoberta: SYSTEM_PROMPT explica que skills existem e quando usar `list_skills`/
-  `read_skill` (ou indice compacto de nome+descricao injetado no prompt com limite de
-  quantidade/tamanho; decidir na implementacao). Conteudo carregado entra como
-  instrucoes de apoio (nao como dados da pagina); prioridade de regras: seguranca/
-  system prompt > skill > dados nao-confiaveis da pagina; nunca executar codigo/
-  scripts de uma skill automaticamente (usar tools existentes com confirmacoes).
-- Contexto: limite de chars por leitura (ex.: 12k) e por turno; skills so entram no
-  historico quando lidas; cache/evitar reler no mesmo turno; `max_skills`/descricoes
-  truncadas quando houver muitas; logs de qual skill foi usada para depuracao.
-
-Seguranca:
-- Skill e instrucao confiavel do usuario, mas importada de terceiros e nao revisada:
-  avisar no import, mostrar resumo/avisos (tamanho, arquivos, padroes suspeitos de
-  prompt injection/instrucoes para exfiltrar/executar), nunca embutir API keys em
-  skills/logs; arquivos texteis apenas; confirmacoes para mutacoes; integridade de
-  origem/URL quando importada; limites de tamanho/quantidade; nao permitir que skill
-  sobrescreva as regras de seguranca do SYSTEM_PROMPT (senhas fora do contexto,
-  rotulo anti-injection, confirmacoes de alto risco).
-- Skills podem sugerir uso de tools existentes; execucao continua sujeita as regras
-  atuais (ex.: execute_script/click confirmam).
-
-Testes/validacao:
-- Unitarios: parser de frontmatter/validacao/normalizacao, store/limites, roteamento
-  das tools e truncamento de contexto; `agent.test.js` com provider fake chamando
-  `list_skills`/`read_skill`/`read_skill_file` e confirmacao nas mutacoes; prompt
-  inclui regra de precedencia.
-- Harness CDP/manual: importar skill de exemplo, listar na UI, agente real (Basalt/
-  Ollama) pede tarefa que casa com a descricao e chama `read_skill`, executa fluxo
-  descrito, logs mostram skill usada; editar/remover/desativar; arquivo grande
-  truncado; tentativa de prompt injection dentro de skill nao vira comando fora de
-  escopo.
-- Fora do escopo v1: executar scripts/binarios da skill, marketplace/sincronizacao
-  remota, versionamento/dependencias entre skills, subagentes por skill, execucao
-  automatica sem decisao do modelo. Decisoes em aberto: UI de importacao (pasta vs
-  zip vs URL), indice automatico no prompt vs tool `list_skills`, formato exato do
-  frontmatter e se `allowed-tools` restringe tools da skill.
-
-## Fase 11 - Suporte a MCP no agente (cliente MCP)
-
-Objetivo: permitir que o agente do SideAgent consuma servidores MCP (Model Context
-Protocol) locais ou remotos, usando as tools/resources/prompts expostos por eles
-durante a conversa. Complementa a Fase 4 (que expoe o SideAgent como servidor MCP
-para agentes externos): aqui o SideAgent e o cliente.
-
-Transportes e arquitetura:
-- **Streamable HTTP / SSE remoto**: JSON-RPC 2.0 sobre HTTP (`POST` + respostas
-  SSE/stream quando suportado) direto do background/offscreen; configuracao por
-  servidor (URL, headers/auth opcionais, timeout). Validar http(s), token local em
-  storage, mascarado em logs, sem credenciais na URL.
-- **stdio local via sidecar/bridge**: extensao Chrome nao pode spawnar processos;
-  um sidecar Node (`mcp/` fora do pacote da extensao, Node >= 22, opt-in, parecido
-  com a Fase 4) gerencia servidores stdio (command/args/env/cwd), fala com a extensao
-  por localhost/WebSocket/HTTP + token/pareamento revogavel e approval de execucao.
-  Pode ser o mesmo componente/host do servidor MCP da Fase 4 (direcoes opostas;
-  decidir unificar ou separar).
-- **Conexoes longas no MV3**: SW e efemero; transporte/stream persistente (SSE/
-  WebSocket/porta do bridge) deve viver em offscreen document ou no sidecar, com o
-  background reenviando/comutando requests e reconectando com backoff; estado de
-  servidores (connected/connecting/error) e capabilities persistidos; nao perder
-  requests pendentes no sleep do SW; timeout/cancelamento por chamada.
-- **Protocolo**: initialize/initialized/negotiated version, `tools/list`,
-  `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`,
-  `prompts/list`, `prompts/get`, `ping` e notificacoes (`tools/list_changed`,
-  `resources/list_changed`, `prompts/list_changed`) quando suportadas; handler de
-  JSON-RPC com ids/erros/timeouts; server mock/real para testes.
-
-Configuracao e UI:
-- Painel/aba "MCP" (ou secao em configuracoes): lista de servidores (nome, transporte,
-  status, tools/resources/prompts, enabled, ultimo erro), adicionar/editar/remover,
-  testar conexao, conectar/desconectar, ver tools/resources/prompts descobertos,
-  toggles por servidor/tool (habilitar tool individualmente), logs/reconexao.
-- Presets comuns (filesystem, fetch, sqlite, browser/playwright/puppeteer, github etc.)
-  apenas como sugestao de configuracao; nada empacotado/executado sem o usuario
-  instalar/configurar o servidor/sidecar.
-- Armazenamento em `chrome.storage.local` (config por id estavel, env/headers/token,
-  enabled, timestamps); segredos mascarados, nunca em chatHistory/prompt/logs;
-  export/import de config opcional.
-
-Integracao com o agente:
-- Tool registry dinamico: MCP tools entram no loop como tools adicionais com nome
-  namespaced/estavel (ex.: `mcp__<server>__<tool>`), schema JSON-Schema traduzido
-  para OpenAI/Anthropic/Basalt pelos adapters existentes; colisao de nomes truncada/
-  desambiguada; lista atualizada quando `tools/list_changed` ou ao reconectar.
-- Loop/provider: `provider.chat` passa a receber a lista de tools do turno (built-in
-  + MCP habilitadas) em vez de `TOOLS` estatica; `executeTool` roteia tool MCP para o
-  gerenciador MCP (com timeout/erros/cancelamento) e resultado formatado/truncado
-  como dados nao-confiaveis (tool descriptions e resultados de servidor sao terceiros:
-  nao devem conter instrucoes confiaveis nem sobrescrever SYSTEM_PROMPT).
-- Confirmacao de alto risco: tools MCP externas sao potenciais acoes arbitrarias
-  (arquivos, rede, shell, browser); politica por servidor/tool (`ask` default,
-  `allow`/`deny` configuravel; annotations readOnly/destructive do MCP respeitadas
-  quando presentes) usando `confirmAction`; nunca auto-aprovar destructive por
-  padrao; registrar auditoria (qual tool/servidor/args resumidos/resultado).
-- Resources/prompts (opcional/por fases): agente pode listar/ler MCP resources como
-  contexto sob demanda (com limites/truncamento/rotulo de dados externos) e usar
-  prompts MCP como templates; sampling/elicitation/roots do MCP e OAuth remoto ficam
-  fora da v1 inicial (API key/header no lado do cliente; avaliar depois).
-
-Seguranca:
-- Servidores MCP sao terceiros: instalacao/config habilitada exige acao/consentimento
-  explicito; exibir comandos/URLs/capabilities; nao executar stdio sem sidecar
-  pareado; token localhost revogavel; somente localhost bind por padrao.
-- Chaves/headers/env sensiveis fora do contexto do LLM; redigir logs; limites de
-  payload/resultado; anti prompt injection para tool outputs/resources (mesmo rotulo
-  de dados nao-confiaveis); lock/concorrencia e kill de requests; limitar servidores/
-  tools e tamanho de schema.
-
-Testes/validacao:
-- Unitarios: JSON-RPC framing/ids/erros/timeouts, negociacao/capabilities, name
-  mangling/schema translation por provider, politica de confirmacao, redacao de
-  segredos; mock MCP server HTTP/SSE e mock bridge stdio.
-- Harness CDP: configurar servidor MCP mock HTTP/SSE (e stdio via bridge se aplicavel),
-  listar tools/resources, provider fake chamando tool MCP com confirmacao/negacao,
-  erro/timeout/cancelar, notificacao list_changed, reconexao apos sleep/restart do SW,
-  UI MCP e status; teste manual com um servidor MCP real (ex.: filesystem/fetch/
-  playwright) e provider local/remoto.
-- Relacao com fases: Fase 4 (SideAgent como servidor MCP) e Fase 11 (SideAgent como
-  cliente MCP) podem compartilhar o sidecar/pareamento localhost; Fase 7 providers
-  passa a receber tools dinamicas; Fase 3 tools continuam funcionando sem MCP.
-- Fora do escopo v1: marketplace/registry de servidores, OAuth remoto completo,
-  sampling/elicitation/roots, execucao automatica sem confirmacao, sincronizacao
-  entre dispositivos. Decisoes em aberto: unificar ou nao sidecar da Fase 4, suporte
-  SSE/WebSocket vs HTTP-only na v1, politica default de confirmacao por tool e
-  escopo de resources/prompts na primeira entrega.
-
 ## Status e proximos passos
 
 - Fase 4 (opcional): servidor MCP local para agentes externos - ver secao propria acima;
@@ -500,12 +337,3 @@ Testes/validacao:
   fluxos, userscripts, prompts ao agente e scripts JS, com UI/historico/notificacoes,
   confirmacao/opt-in e limitacao de navegador fechado) - ver secao propria acima; nao
   iniciada.
-- Fase 10 (feature pedida pelo usuario): suporte a skills no agente do browser
-  (SKILL.md com frontmatter/arquivos de referencia, importar/editar/ativar na UI,
-  tools `list_skills`/`read_skill`/`read_skill_file` + mutacoes opcionais, carregamento
-  sob demanda com limites de contexto, precedencia de seguranca e testes) - ver secao
-  propria acima; nao iniciada.
-- Fase 11 (feature pedida pelo usuario): suporte a MCP no agente (cliente MCP com
-  servidores HTTP/SSE e stdio via sidecar local, tools/resources/prompts dinamicos no
-  loop dos providers, UI de configuracao/status, confirmacao/politica de seguranca e
-  relacao com a Fase 4 de servidor MCP) - ver secao propria acima; nao iniciada.

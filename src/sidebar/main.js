@@ -19,12 +19,21 @@ import {
   exportChat,
   onChatIndexChanged,
 } from './storage.js';
-import { sendToPage, executeToolCall } from './page.js';
+import { sendToPage } from './page.js';
+import { executeToolCall } from './tool-router.js';
 import { runAgentLoop } from './agent.js';
 import { initScriptsView, refreshScriptsView } from './scripts-view.js';
+import { initSkillsView, refreshSkillsView } from './skills-view.js';
+import { initMcpView, refreshMcpView } from './mcp-view.js';
 import * as chatsView from './chats-view.js';
 import { initTheme } from '../shared/theme.js';
 import { MSG, PAGE_CONTEXT_PREFIX, LIMITS } from '../shared/constants.js';
+import { TOOLS, SYSTEM_PROMPT } from '../core/tools.js';
+import { buildSkillsIndex } from '../core/skills.js';
+import { getEnabledSkills, listSkills } from './skills-store.js';
+import { providerErrorMessage } from '../core/provider-errors.js';
+import { filterToolsForCapability, filterSkillsIndexForCapability } from '../core/tool-capability.js';
+import { getCapability, probeToolCalling, markRuntimeToolUse, markRuntimeToolsUnsupported, clearCapability } from './tool-capability.js';
 import * as ui from './ui.js';
 
 const els = ui.els;
@@ -45,6 +54,8 @@ let autoExecuteScripts = false;
 let autoSaveScripts = false;
 let autoRefreshTimer = null;
 let lastContextSignature = '';
+let probeInFlight = null;
+let probeInFlightKey = '';
 
 // --- Chats / historico ---
 
@@ -416,6 +427,112 @@ async function refreshPageContext({ silent = false, force = false } = {}) {
   }
 }
 
+// --- Capability de tool calling por modelo ---
+
+async function hasOptionalAgentFeatures() {
+  try {
+    const skills = await listSkills();
+    if (skills.some((s) => s.enabled !== false)) return true;
+  } catch { /* ignore */ }
+  try {
+    const res = await chrome.runtime.sendMessage({ type: MSG.MCP_CMD, action: 'list' });
+    if (res?.servers?.some((srv) => srv.enabled !== false)) return true;
+  } catch { /* ignore */ }
+  return false;
+}
+
+function capabilityTitle(rec, extraError = '') {
+  if (!rec) return extraError || 'Modelo ainda nao testado';
+  const parts = [];
+  if (rec.reason) parts.push(`motivo: ${rec.reason}`);
+  if (rec.source) parts.push(`fonte: ${rec.source}`);
+  if (rec.testedAt) parts.push(`testado em ${new Date(rec.testedAt).toLocaleString()}`);
+  if (rec.error) parts.push(`erro: ${rec.error}`);
+  if (extraError) parts.push(extraError);
+  return parts.join(' | ');
+}
+
+function renderCapabilityStatus(rec, extraError = '') {
+  const statusEl = els.capabilityStatus;
+  if (!statusEl) return;
+  const providerId = els.providerSelect?.value || '';
+  const model = els.modelSelect?.value || currentModel || '';
+  const label = !rec ? 'desconhecido' : (rec.supported ? 'suportado' : 'nao suportado');
+  statusEl.textContent = `Tool calling (${providerId || '?'} / ${model || '?'}): ${label}`;
+  statusEl.title = capabilityTitle(rec, extraError);
+  if (els.capabilityTest) els.capabilityTest.disabled = !providerId || !model;
+  if (els.capabilityClear) els.capabilityClear.disabled = !providerId || !model;
+}
+
+async function syncCapabilityStatus(extraError = '') {
+  const providerId = els.providerSelect?.value || '';
+  const model = els.modelSelect?.value || currentModel || '';
+  if (!providerId || !model) { renderCapabilityStatus(null, extraError); return null; }
+  const rec = await getCapability(providerId, model);
+  renderCapabilityStatus(rec, extraError);
+  return rec;
+}
+
+async function probeCurrentModel({ force = false } = {}) {
+  const providerId = els.providerSelect?.value || '';
+  const model = els.modelSelect?.value || currentModel || '';
+  if (!providerId || !model) return null;
+  const key = `${providerId}::${model}`;
+  if (probeInFlight && probeInFlightKey === key) return probeInFlight;
+  const provider = getProvider(providerId);
+  probeInFlightKey = key;
+  probeInFlight = (async () => {
+    try {
+      renderCapabilityStatus(null, 'testando...');
+      const rec = await probeToolCalling(provider, model, { force });
+      renderCapabilityStatus(rec);
+      return rec;
+    } catch (e) {
+      renderCapabilityStatus(null, String(e?.message || e));
+      return null;
+    } finally {
+      probeInFlight = null;
+      probeInFlightKey = '';
+    }
+  })();
+  return probeInFlight;
+}
+
+async function ensureCapabilityGate({ autoProbe = false } = {}) {
+  const providerId = els.providerSelect?.value || '';
+  const model = els.modelSelect?.value || currentModel || '';
+  if (!providerId || !model) return 'unknown';
+  let rec = await getCapability(providerId, model);
+  if (!rec && autoProbe && (await hasOptionalAgentFeatures())) {
+    rec = await probeCurrentModel({ force: false });
+  }
+  if (rec && rec.supported === false) return 'unsupported';
+  if (rec && rec.supported === true) return 'supported';
+  return 'unknown';
+}
+
+async function buildTurnParams() {
+  const providerId = els.providerSelect?.value || '';
+  const capability = await ensureCapabilityGate({ autoProbe: true });
+  const enabledSkills = capability === 'unsupported' ? [] : await getEnabledSkills();
+  const skillIndex = filterSkillsIndexForCapability(capability, buildSkillsIndex(enabledSkills));
+  let tools = filterToolsForCapability(capability, TOOLS);
+  let mcpToolInfo = {};
+  let mcpWarnings = [];
+  if (capability !== 'unsupported') {
+    try {
+      const res = await chrome.runtime.sendMessage({ type: MSG.MCP_CMD, action: 'agentTools' });
+      if (res?.ok) {
+        tools = [...tools, ...(res.tools || [])];
+        mcpToolInfo = res.toolInfo || {};
+        mcpWarnings = res.warnings || [];
+      }
+    } catch { /* MCP e opcional */ }
+  }
+  const systemPrompt = skillIndex ? `${SYSTEM_PROMPT}\n\n${skillIndex}` : SYSTEM_PROMPT;
+  return { providerId, capability, tools, systemPrompt, mcpToolInfo, mcpWarnings };
+}
+
 // --- Models / providers ---
 
 function setConnectionState(state, providerId, model) {
@@ -457,6 +574,7 @@ async function loadModels() {
   els.modelSelect.value = preferred || health.models[0];
   currentModel = els.modelSelect.value;
   setConnectionState('online', provider.id, currentModel);
+  syncCapabilityStatus().then(() => ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus())).catch(() => {});
 }
 
 // --- Configuracoes ---
@@ -520,6 +638,21 @@ async function initSettings() {
     'Criacao e atualizacao automatica de scripts guardados desativada',
   );
 
+  if (els.capabilityTest) {
+    els.capabilityTest.addEventListener('click', async () => {
+      await probeCurrentModel({ force: true });
+    });
+  }
+  if (els.capabilityClear) {
+    els.capabilityClear.addEventListener('click', async () => {
+      const providerId = els.providerSelect?.value || '';
+      const model = els.modelSelect?.value || currentModel || '';
+      if (!providerId || !model) return;
+      await clearCapability(providerId, model);
+      await syncCapabilityStatus();
+    });
+  }
+
   if (els.autoInterceptInput) {
     els.autoInterceptInput.addEventListener('change', async () => {
       const want = els.autoInterceptInput.checked;
@@ -545,8 +678,17 @@ async function initSettings() {
 
 // --- Loop da conversa ---
 
-function formatConfirmMessage(tc, parsedArgs) {
+function formatConfirmMessage(tc, parsedArgs, mcpToolInfo = {}) {
   const name = tc.function.name;
+  if (name.startsWith('mcp__') && mcpToolInfo[name]) {
+    const info = mcpToolInfo[name];
+    const lines = [
+      `Executar tool MCP "${info.toolName}" do servidor "${info.serverName}"?`,
+    ];
+    if (info.annotations?.destructiveHint) lines.push('ATENCAO: ferramenta marcada como destructiva pelo servidor.');
+    lines.push('', 'Argumentos:', JSON.stringify(parsedArgs, null, 2));
+    return lines.join('\n');
+  }
   if (name === 'create_script' || name === 'update_script') {
     const source = String(parsedArgs.code || '');
     const parsed = parseUserscriptMeta(source);
@@ -573,6 +715,14 @@ function formatConfirmMessage(tc, parsedArgs) {
   if (name === 'apply_update') {
     return `Aplicar o update disponivel do script ${parsedArgs.id}? O novo codigo executara nas mesmas paginas.`;
   }
+  if (name === 'create_skill' || name === 'update_skill') {
+    const src = String(parsedArgs.source || '');
+    const preview = src.length > 1200 ? `${src.slice(0, 1200)}\n...` : src;
+    const extraFiles = parsedArgs.files && typeof parsedArgs.files === 'object' ? Object.keys(parsedArgs.files) : [];
+    return `${name === 'create_skill' ? 'Criar' : 'Atualizar'} skill${parsedArgs.name ? ` "${parsedArgs.name}"` : ''}?${extraFiles.length ? `\nArquivos: ${extraFiles.join(', ')}` : ''}\n\n${preview}`;
+  }
+  if (name === 'delete_skill') return `Excluir a skill "${parsedArgs.name}"?`;
+  if (name === 'toggle_skill') return `${parsedArgs.enabled ? 'Ativar' : 'Desativar'} a skill "${parsedArgs.name}"?`;
   return `Executar ${name}?\n\n${JSON.stringify(parsedArgs, null, 2)}`;
 }
 
@@ -601,21 +751,31 @@ async function processUserMessage(userText) {
     await persistActiveChat(turnChatId, history);
 
     cancelRequested = false;
-    const provider = getProvider(els.providerSelect.value);
+    const providerId = els.providerSelect.value;
+    const provider = getProvider(providerId);
+    const turn = await buildTurnParams();
+    const skillSession = { skillCache: new Map(), skillReadChars: 0 };
+    const mcpToolInfo = turn.mcpToolInfo || {};
 
     await runAgentLoop({
       provider,
       model: currentModel,
       history,
-      executeTool: (tc) => executeToolCall(currentTabId, tc),
+      tools: turn.tools,
+      systemPrompt: turn.systemPrompt,
+      executeTool: (tc) => executeToolCall(tc, { tabId: currentTabId, skillSession }),
       isCancelled: () => cancelRequested,
       permissions: {
         allowAutoExecute: autoExecuteScripts,
         allowAutoSaveScripts: autoSaveScripts,
       },
+      toolPolicy: (tc) => {
+        const info = mcpToolInfo[tc?.function?.name];
+        return info ? info.policy : null;
+      },
       confirmAction: (tc, parsedArgs) => ui.confirmDialog({
         title: `Confirmar ${tc.function.name}`,
-        message: formatConfirmMessage(tc, parsedArgs),
+        message: formatConfirmMessage(tc, parsedArgs, mcpToolInfo),
         confirmText: 'Executar',
       }),
       hooks: {
@@ -623,6 +783,13 @@ async function processUserMessage(userText) {
         onAssistant: (text) => ui.addMessage('agent', text),
         onError: (text) => ui.addMessage('error', text),
         onStatus: (text) => ui.setStatus(text),
+        onToolCalls: () => { markRuntimeToolUse(providerId, currentModel).then(() => syncCapabilityStatus()).catch(() => {}); },
+        onProviderError: (e) => {
+          if (e?.code === 'TOOLS_UNSUPPORTED') {
+            markRuntimeToolsUnsupported(providerId, currentModel, '', providerErrorMessage(e))
+              .then(() => syncCapabilityStatus()).catch(() => {});
+          }
+        },
       },
     });
 
@@ -642,14 +809,18 @@ async function processUserMessage(userText) {
 els.providerSelect.addEventListener('change', async () => {
   ui.setStatus('Carregando modelos...');
   await loadModels();
+  await syncCapabilityStatus();
+  ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus()).catch(() => {});
   ui.setStatus(`Provider: ${els.providerSelect.value}, Modelo: ${currentModel}`);
   setTimeout(() => ui.setStatus('Pronto'), 2000);
 });
 
 // Troca de modelo pelo dropdown
-els.modelSelect.addEventListener('change', () => {
+els.modelSelect.addEventListener('change', async () => {
   currentModel = els.modelSelect.value;
   if (currentModel) setConnectionState('online', els.providerSelect.value, currentModel);
+  await syncCapabilityStatus();
+  ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus()).catch(() => {});
   ui.setStatus(`Modelo: ${currentModel}`);
   setTimeout(() => ui.setStatus('Pronto'), 2000);
 });
@@ -712,6 +883,8 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 initTheme(els.themeSelect).catch(() => {});
 initScriptsView();
+initSkillsView();
+initMcpView();
 
 chatsView.initChatsView({
   onCreate: () => { void createNewChat(); },
@@ -734,6 +907,14 @@ els.navScripts.addEventListener('click', () => {
   ui.switchScreen('scripts');
   refreshScriptsView();
 });
+els.navSkills.addEventListener('click', () => {
+  ui.switchScreen('skills');
+  refreshSkillsView();
+});
+els.navMcp.addEventListener('click', () => {
+  ui.switchScreen('mcp');
+  refreshMcpView();
+});
 els.navConfig.addEventListener('click', () => ui.switchScreen('config'));
 
 // --- Init ---
@@ -748,6 +929,7 @@ async function init() {
     await refreshChatList();
     onChatIndexChanged((evt) => { void handleExternalChatChange(evt); });
     await loadModels();
+    await syncCapabilityStatus();
     ui.setStatus('Pronto');
     await updateActiveTab();
 

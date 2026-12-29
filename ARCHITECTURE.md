@@ -547,7 +547,7 @@ globalThis.__sideagentTransport = {
 
 ### UI e confirmacao de alto risco
 
-- Side panel com rail **Chat**, **Scripts** e **Config**. Scripts: lista (icone, nome, versao,
+- Side panel com rail **Chat**, **Scripts**, **Skills**, **MCP** e **Config**. Scripts: lista (icone, nome, versao,
   resumo de matches, habilitado, acoes), detalhe/editor, instalar por URL/colar/drop de
   arquivo, preview de metadata (+ grants/connect/require/resource/warnings), remover,
   checar update manual, visualizar/limpar valores GM e comandos `GM_registerMenuCommand`
@@ -589,3 +589,32 @@ globalThis.__sideagentTransport = {
   Edge/Brave/outros Chromium, reativar toggle ON e comportamento de scripts registrados,
   limites/pratica de muitos `worldId`s/scripts, prototipo XHR offscreen+DNR+keepAlive,
   testes de ordem do registry apos `update()`.
+
+
+## Fases 10 e 11 - Skills, MCP e capability de tool calling
+
+- **Tool capability** (`src/core/tool-capability.js`, `src/sidebar/tool-capability.js`,
+  `src/core/provider-errors.js`): cache `toolCapabilities` em `storage.local` por
+  `provider::modelo`; probe minimo com tool `ping` (2 tentativas em texto puro), erros
+  HTTP tipados (`TOOLS_UNSUPPORTED`, `AUTH_ERROR`, etc.) e atualizacao por runtime
+  (`tool_use` real). Com `unsupported`, o turno remove indice/tools de skills e todas as
+  tools MCP/helpers para aquele modelo; trocar de modelo reabilita. Config tem status +
+  Testar tool calling + Esquecer resultado.
+- **Skills** (`src/core/skills.js`, `src/sidebar/skills-store.js`, `skill-tools.js`,
+  `skills-view.js`): `skills:index` + `skill:<id>`; frontmatter minimo, validacao de
+  arquivos relativos/textuais, avisos de prompt injection, indice compacto no system
+  prompt, tools `list_skills`/`read_skill`/`read_skill_file` + mutacoes confirmadas,
+  limites por leitura e por turno com cache, importacao arquivo/pasta/paste/URL e export
+  JSON. Tela Skills no rail.
+- **MCP** (`src/core/mcp-protocol.js`, `src/background/mcp/{manager,http-client}.js`,
+  `src/sidebar/{mcp-tools,mcp-view}.js`, `mcp/bridge.mjs`): JSON-RPC 2.0, Streamable
+  HTTP/SSE com sessao e notificacoes via offscreen (`mcp.sseEvent`), stdio via sidecar
+  Node localhost autenticado por token (spawn sem shell, JSON-RPC line-delimited, SSE
+  `/events`), descoberta de tools/resources/prompts, tools dinamicas
+  `mcp__<servidor>__<tool>` e helpers `list_mcp_*`/`read_mcp_resource`/`get_mcp_prompt`.
+  Politica default `ask` (`allow`/`deny` por tool; `destructiveHint` forca ask), auditoria
+  recente, secrets mascarados/redigidos. Background expoe `MSG.MCP_CMD`. Providers
+  recebem `tools` dinamicas via `chat(messages, model, {tools})`.
+- **Testes**: `tests/skills.test.js`, `tests/skills-store.test.js`, `tests/mcp.test.js`
+  (protocolo, HTTP mock, sidecar real com servidor stdio mock), `tests/agent.test.js`
+  (politica allow/ask/deny, tools dinamicas, alto risco de skills).

@@ -95,15 +95,18 @@ Contraste conferido (texto/fundo, texto/surface, texto/raised >= 4.5:1; accent/o
   `.script-title-row`, `.script-name`, `.script-meta`, `.script-actions`,
   `.scripts-toolbar`, `.view-title`, `.section-title`, `.empty-state`, `.flex-spacer`.
 - Feedback: `.banner` (`.error`), `.preview-box` (`.error`), `.muted`, `.badge`
-  (`.badge-muted`), `.switch-input`/`.switch-label`.
+  (`.badge-muted`), `.switch-input`/`.switch-label`; `.mcp-bridge-card`, `.mcp-tool-list`,
+  `.mcp-tool-row`, `.mcp-status` (`.connected`/`.error`/`.offline`), `.mcp-form-grid`,
+  `.mcp-audit`, `.skill-desc`, `.skill-files`, `.skill-file-row`.
 - Navegacao: `.rail` / `.rail-brand` / `.rail-nav` / `.rail-item` (`.active`, `aria-current`)
-  com telas Chat, Scripts e Config; `.menu-list` / `.menu-row`.
+  com telas Chat, Scripts, Skills, MCP e Config; `.menu-list` / `.menu-row`.
 - Header/config: `.brand-row`, `.brand-name`, `.header-actions`, `.header-controls`,
   `.connection-dot` (`.is-online`/`.is-offline`), `.config-screen`/`.settings-row`
   (tela Config do rail; tema + toggles de contexto
   automatico `ui:autoRefreshContext`, interceptacao `.user.js`, execucao automatica de
   scripts temporarios `ui:autoExecuteScripts` e criacao/atualizacao automatica de scripts
-  guardados `ui:autoSaveScripts`).
+  guardados `ui:autoSaveScripts`) e status de tool calling por modelo (`toolCapabilities`,
+  botoes Testar/Esquecer).
 - Chat/lista: `.chat-list-panel`, `.chat-list-header`, `.chat-search-row`, `.chat-filter`,
   `.chat-list`, `.chat-card` (`.is-active`/`.is-pinned`/`.is-archived`), `.chat-card-main`,
   `.chat-card-actions`, `.chat-action-btn`, `.chat-list-footer`, `.chat-rename-input`;
