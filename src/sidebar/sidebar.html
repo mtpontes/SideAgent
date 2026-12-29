@@ -65,24 +65,72 @@
       </header>
 
       <div id="chat-view" class="view active">
-        <div id="chat" aria-live="polite"></div>
-
-        <div id="input-area">
-          <div id="status-line" class="status-line" hidden>
-            <span id="typing-dots" class="typing-dots" aria-hidden="true" hidden><span></span><span></span><span></span></span>
-            <span id="status-text" role="status" aria-live="polite"></span>
-          </div>
-          <div class="composer">
-            <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1" aria-label="Mensagem"></textarea>
-            <button id="send-btn" class="btn-primary btn-send" title="Enviar" aria-label="Enviar">
-              <svg class="icon icon-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M22 2 11 13"></path>
-                <path d="m22 2-7 20-4-9-9-4Z"></path>
+        <div id="chat-list-panel" class="chat-list-panel" hidden>
+          <div class="chat-list-header">
+            <h2 class="view-title">Chats</h2>
+            <button id="new-chat-btn" class="btn-primary btn-small" type="button" title="Novo chat" aria-label="Novo chat">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14"></path>
+                <path d="M5 12h14"></path>
               </svg>
-              <svg class="icon icon-stop" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
-                <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
+              <span>Novo chat</span>
+            </button>
+          </div>
+          <div class="chat-search-row">
+            <input id="chat-search" class="text-input" type="search" placeholder="Buscar chats..." aria-label="Buscar chats" autocomplete="off">
+            <label class="chat-filter">
+              <input id="show-archived" type="checkbox">
+              <span>Arquivados</span>
+            </label>
+          </div>
+          <div id="chat-list-banner" class="banner" role="status" hidden></div>
+          <div id="chat-list" class="chat-list"></div>
+          <div class="chat-list-footer">
+            <input id="chat-import-input" type="file" accept=".json,application/json" hidden aria-label="Selecionar arquivo JSON de chat">
+            <button id="import-chat-btn" class="btn-secondary btn-small" type="button">Importar JSON</button>
+            <button id="clear-chats-btn" class="btn-danger-ghost btn-small" type="button">Limpar todos</button>
+          </div>
+        </div>
+
+        <div id="chat-thread-panel" class="chat-thread-panel">
+          <div class="chat-thread-header">
+            <button id="chat-list-btn" class="btn-ghost btn-small" type="button" title="Ver todos os chats" aria-label="Ver todos os chats">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5"></path>
+                <path d="m12 19-7-7 7-7"></path>
+              </svg>
+              <span>Chats</span>
+            </button>
+            <button id="chat-title-btn" class="chat-title-btn" type="button" title="Renomear chat" aria-label="Renomear chat">
+              <span id="chat-title">Novo chat</span>
+            </button>
+            <input id="chat-title-input" class="text-input chat-title-input" type="text" maxlength="80" aria-label="Titulo do chat" hidden>
+            <button id="new-chat-thread-btn" class="btn-icon" type="button" title="Novo chat" aria-label="Novo chat">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14"></path>
+                <path d="M5 12h14"></path>
               </svg>
             </button>
+          </div>
+          <div id="chat" aria-live="polite"></div>
+
+          <div id="input-area">
+            <div id="status-line" class="status-line" hidden>
+              <span id="typing-dots" class="typing-dots" aria-hidden="true" hidden><span></span><span></span><span></span></span>
+              <span id="status-text" role="status" aria-live="polite"></span>
+            </div>
+            <div class="composer">
+              <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1" aria-label="Mensagem"></textarea>
+              <button id="send-btn" class="btn-primary btn-send" title="Enviar" aria-label="Enviar">
+                <svg class="icon icon-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M22 2 11 13"></path>
+                  <path d="m22 2-7 20-4-9-9-4Z"></path>
+                </svg>
+                <svg class="icon icon-stop" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
       </div>

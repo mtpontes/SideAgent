@@ -104,6 +104,11 @@ Contraste conferido (texto/fundo, texto/surface, texto/raised >= 4.5:1; accent/o
   automatico `ui:autoRefreshContext`, interceptacao `.user.js`, execucao automatica de
   scripts temporarios `ui:autoExecuteScripts` e criacao/atualizacao automatica de scripts
   guardados `ui:autoSaveScripts`).
+- Chat/lista: `.chat-list-panel`, `.chat-list-header`, `.chat-search-row`, `.chat-filter`,
+  `.chat-list`, `.chat-card` (`.is-active`/`.is-pinned`/`.is-archived`), `.chat-card-main`,
+  `.chat-card-actions`, `.chat-action-btn`, `.chat-list-footer`, `.chat-rename-input`;
+  thread com `.chat-thread-panel`, `.chat-thread-header`, `.chat-title-btn`,
+  `.chat-title-input` (subview lista/thread preservada ao trocar de rail).
 - Chat/status: mensagens do agente renderizam markdown minimo (blocos de codigo cercados,
   `.md-inline-code` e `strong` via `src/core/markdown.js`); sem rotulos de remetente; `.status-line` + `.typing-dots`
   acima do composer (oculto quando `Pronto`; animado em `Pensando/Parando/Carregando`);

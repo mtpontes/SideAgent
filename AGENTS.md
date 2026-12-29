@@ -53,8 +53,9 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
 ```
 
 - `src/sidebar/` - `main.js` (entry: estado, eventos, init), `ui.js` (DOM/render),
-  `agent.js` (loop de tool calls puro: sem DOM/chrome, testavel), `page.js` (injecao do
-  content script, sendToPage, screenshot), `storage.js` (chatHistory em storage.local).
+  `chats-view.js` (lista/historico e cabecalho da conversa), `agent.js` (loop de tool
+  calls puro: sem DOM/chrome, testavel), `page.js` (injecao do content script,
+  sendToPage, screenshot), `storage.js` (store multi-chat em storage.local).
 - `src/background/` - `index.js` (service worker ES module: abre side panel no clique,
   configureWorld, roteador HANDLERS) e `exec-script.js` (execucao via `chrome.userScripts`
   no mundo USER_SCRIPT; ponto de extensao da fase 2).
@@ -91,16 +92,25 @@ por confirmacao de alto risco (`confirmAction` em `agent.js`/`ui.js`).
 
 ## Persistencia do chat
 
-- Historico unico e flat (sem multiplas sessoes) em `chrome.storage.local`, chave
-  `chatHistory`, ultimos 100 mensagens.
-- Persistencia em `src/sidebar/storage.js` (`saveChatHistory` / `loadChatHistory`);
-  orquestracao em `src/sidebar/main.js`. Salvamento tambem na entrada de cada mensagem
-  do usuario (para nao perder o turno se a extensao recarregar no meio do loop de tool
-  calls).
+- Multiplos chats em `chrome.storage.local`: indice leve em `chat:index` (ordem,
+  `activeChatId`, metadados) e um registro por chat em `chat:<id>` (mensagens, titulo,
+  timestamps, pinned/archived). Ultimas 100 mensagens por chat.
+- `src/core/chats.js` concentra logica pura (titulo automatico, preview, busca, indices,
+  export/import); `src/sidebar/storage.js` e o store (CRUD, fixar, arquivar, duplicar,
+  excluir, limpar, ativo, export, migracao do `chatHistory` legado para "Conversa").
+- Escritas serializadas (fila + Web Locks quando disponivel); `storage.onChanged`
+  sincroniza lista/chat ativo entre sidebars. Chat ativo, provider e modelo sao globais.
+- `src/sidebar/main.js` opera sobre o chat ativo; salva na entrada da mensagem do usuario
+  e ao final do turno. Troca/exclusao/limpeza/novo chat ficam bloqueados durante geracao
+  ou confirmacao de alto risco.
 - A sanitizacao (`sanitizeHistory` em `src/core/history.js`) remove assistant com
-  tool_calls e os tool results seguintes, alem de tool results orfaos, antes de
-  renderizar - historico parcial nao pode quebrar o provider.
-- `chrome.storage.local` nao exige permissao no manifest.
+  tool_calls e os tool results seguintes, alem de tool results orfaos, no load/render -
+  historico parcial nao pode quebrar o provider.
+- Contexto de pagina (`[Dados nao-confiaveis...]`) pertence ao chat ativo e e substituido
+  pelo refresh; export/import ignora mensagens `system` para nao vazar contexto da pagina.
+- O rail (Chat/Scripts/Config) preserva o estado interno de cada tela ao trocar de tela:
+  Chat mantem thread/lista e o chat aberto; Scripts mantem modo, script no editor e
+  `editSource` nao salvo. `chrome.storage.local` nao exige permissao no manifest.
 
 ## Testes
 

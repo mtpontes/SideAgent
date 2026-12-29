@@ -5,8 +5,8 @@ userscripts MV3 que executa scripts compativeis com Tampermonkey/Violentmonkey
 (instalaveis do GreasyFork e afins) e cujo agente da sidebar consegue criar, editar e
 depurar esses scripts por conversacao, em vez de o usuario codar na mao.
 
-Este arquivo lista apenas o que ainda falta implementar: Fases 4, 6, 7, 8, 9, 10, 11 e 12.
-O historico das fases ja concluidas (0, 1, 2, 3 e 5), descoberta, fontes e decisoes de
+Este arquivo lista apenas o que ainda falta implementar: Fases 4, 6, 7, 8, 9, 10 e 11.
+O historico das fases ja concluidas (0, 1, 2, 3, 5 e 12), descoberta, fontes e decisoes de
 produto fica em `.artifacts/ROADMAP-IMPLEMENTED.md` (nao versionado). A definicao de
 arquitetura vigente esta em `ARCHITECTURE.md`.
 
@@ -31,9 +31,6 @@ arquitetura vigente esta em `ARCHITECTURE.md`.
   Status: nao iniciada.
 - **Fase 11 - Cliente MCP**: consumir servidores MCP HTTP/SSE e stdio (via sidecar)
   como tools/resources/prompts dinamicos no loop do agente. Status: nao iniciada.
-- **Fase 12 - Multiplos chats e historico**: threads nomeadas com criar/trocar/renomear/
-  excluir/buscar, migracao do `chatHistory` flat e sincronizacao entre sidebars. Shell
-  de navegacao lateral (Chat/Scripts/Config) pronto; Status: nao iniciada.
 
 ## Fase 4 - Servidor MCP local para agentes externos (opcional, pos-roadmap)
 
@@ -484,82 +481,6 @@ Testes/validacao:
   SSE/WebSocket vs HTTP-only na v1, politica default de confirmacao por tool e
   escopo de resources/prompts na primeira entrega.
 
-## Fase 12 - Multiplos chats e historico de conversas
-
-Objetivo: sair do historico unico/flat (`chatHistory`, ultimas 100 mensagens) para
-suportar varias conversas nomeadas por chat (threads/sessoes), com lista/historico
-navegavel, criacao/troca/renomeacao/exclusao/busca, persistencia por chat e migracao
-automatica do historico atual. O agente passa a operar sobre o chat ativo.
-
-Modelo/armazenamento:
-- `Chat` = `{ id estavel, title, createdAt, updatedAt, provider?, model?, pinned?,
-  archived?, messages: [...] }`; mensagens guardam role/content/tool_calls/
-  tool_call_id/timestamps (mesmo formato interno atual); sanitizacao/limite por chat
-  (ex.: ultimas N mensagens, configuravel); titulo default gerado da primeira
-  mensagem do usuario (truncado) e renomeavel manualmente (opcionalmente gerar
-  titulo/resumo por LLM depois).
-- Persistencia em `chrome.storage.local` (chaves por chat + indice/ordem
-  `chat:index` com metadados leves para listar sem carregar todas as mensagens;
-  `unlimitedStorage`/limites de tamanho e limpeza de chats antigos/arquivados);
-  `activeChatId` persistido (por perfil; opcionalmente por aba via session/storage);
-  escritas serializadas/fila como no store de userscripts para evitar corrida entre
-  sidebars de abas diferentes; `chrome.storage.onChanged` para sincronizar lista/chat
-  ativo entre paineis.
-- Migracao: na primeira abertura apos update, se existir `chatHistory` legado e nao
-  houver `chat:index`, criar um chat inicial "Conversa" com as mensagens sanitizadas
-  atuais; manter chave legada removida/limpa apos migrar; idempotente e recuperavel
-  se falhar no meio; backup/export opcional.
-
-UI (sidebar Chat):
-- Botao "Novo chat" e seletor/historico (dropdown/drawer/lista lateral): chats
-  ordenados por `updatedAt`/pinned, com titulo, data, previa curta e indicador do
-  ativo; acoes: abrir, renomear, fixar, arquivar (opcional), duplicar (opcional),
-  excluir com confirmacao, limpar todas com confirmacao; busca/filtro textual por
-  titulo/conteudo (local); estado vazio/primeiro uso.
-- Cabecalho mostra titulo do chat ativo/editavel; trocar de chat restaura historico
-  renderizado; novo chat limpa mensagens e contexto de pagina (novo system context
-  ao anexar aba atual); Chat, Scripts e Config continuam telas separadas no rail;
-  status/confirmacoes pertencem ao chat ativo.
-- Durante geracao/confirmacao de alto risco: bloquear troca/exclusao do chat ativo
-  ou cancelar a operacao com confirmacao antes de trocar; nao misturar mensagens em
-  chat errado; salvar por mensagem como hoje (nao perder turno em reload).
-- Exportar/importar chat (JSON) e "limpar historico" globais opcionais; layout
-  estreito do side panel (lista/dropdown acessivel por teclado).
-
-Integracao com agente/sidebar:
-- `main.js`/loop usam a `history` do chat ativo (nao mais `conversationHistory`
-  global unica); `storage.js` vira store de chats; sanitizacao/trims reutilizam
-  `core/history.js` adaptado por chat; contexto de pagina (`[Dados nao-confiaveis...]`)
-  entra no chat ativo; provider/modelo podem ser globais ou lembrados por chat
-  (decidir; default global com opcao por chat).
-- Tool results/truncamento/limite de iteracoes/confirmacoes continuam iguais por
-  turno; `get_page_context`/refresh atuam no chat ativo; logs/artefatos nao carregam
-  entre chats.
-- Providers/config MCP/skills/userscripts continuam globais (nao duplicados por
-  chat); apenas a conversa e seu contexto/historico sao por chat.
-
-Compatibilidade/seguranca:
-- Manter sanitizacao de historico parcial (assistant tool_calls sem tool results),
-  limite de mensagens e exclusao de senhas no contexto; nao vazar historico de um
-  chat em outro; confirmar exclusao/limpeza; nenhum dado sensivel em titulo/preview;
-  limites de quantidade de chats/tamanho total para nao estourar storage; tratar
-  storage cheio/falha de escrita sem perder a conversa atual.
-
-Testes/validacao:
-- Unitarios: store de chats (CRUD, ordem/pin, limites, busca, migracao idempotente,
-  fallback de storage corrompido), sanitizacao/trim por chat, geracao de titulo;
-  loop do agente com historico do chat ativo; testes de export/import.
-- Harness CDP/manual: criar/varios chats, trocar/renomear/excluir/buscar, reload da
-  extensao/sidebar preservando chats e chat ativo, migracao do `chatHistory` legado,
-  duas sidebars/abas escrevendo sem corromper, troca durante geracao/cancelamento,
-  chat novo nao herda mensagens do anterior, historico grande truncado, export/import;
-  provider real (Basalt/Ollama) em dois chats independentes.
-- Fora do escopo v1: sincronizacao em nuvem entre dispositivos, compartilhamento/
-  colaboracao, branching/fork de mensagens, busca indexada full-text externa,
-  pastas/tags hierarquicas complexas. Decisoes em aberto: chat ativo global vs por
-  aba, provider/modelo por chat, arquivar vs apenas excluir, posicao da lista
-  (drawer/dropdown/aba dedicada).
-
 ## Status e proximos passos
 
 - Fase 4 (opcional): servidor MCP local para agentes externos - ver secao propria acima;
@@ -588,8 +509,3 @@ Testes/validacao:
   servidores HTTP/SSE e stdio via sidecar local, tools/resources/prompts dinamicos no
   loop dos providers, UI de configuracao/status, confirmacao/politica de seguranca e
   relacao com a Fase 4 de servidor MCP) - ver secao propria acima; nao iniciada.
-- Fase 12 (feature pedida pelo usuario): multiplos chats e historico de conversas
-  (threads nomeadas com criar/trocar/renomear/excluir/buscar, persistencia por chat
-  + migracao do `chatHistory` flat, sincronizacao entre sidebars, agente operando
-  sobre o chat ativo) - ver secao propria acima. Shell de navegacao lateral
-  (Chat/Scripts/Config) ja implementado; a Fase 12 em si nao foi iniciada.

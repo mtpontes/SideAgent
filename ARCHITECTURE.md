@@ -37,6 +37,8 @@ src/
     tools.js                   TOOLS (function calling) + SYSTEM_PROMPT
     anthropic.js               toAnthropicTools / toAnthropicMessages / fromAnthropicResponse
     history.js                 sanitizeHistory / trimHistory
+    chats.js                   titulos, preview, ordenacao/busca, indice, export/import
+    markdown.js                parser minimo para mensagens do agente
   providers/
     index.js                   PROVIDERS (registry) + getProvider; ordem = ordem na UI
     ollama.js                  adapter Ollama (API nativa, localhost:11434)
@@ -44,10 +46,11 @@ src/
   sidebar/
     sidebar.html / sidebar.css UI do side panel
     main.js                    entry: estado, eventos, init, orquestracao
-    ui.js                      refs DOM + render (mensagens, status, selects)
+    ui.js                      refs DOM + render (mensagens, status, selects, modal)
+    chats-view.js              lista/historico de chats e cabecalho da conversa
     agent.js                   loop de tool calls (provider-agnostic, testavel)
     page.js                    injecao do content script, sendToPage, screenshot, tool call
-    storage.js                 leitura/escrita do chatHistory em chrome.storage.local
+    storage.js                 store multi-chat em chrome.storage.local + migracao
   background/
     index.js                   entry do service worker: configureWorld, onClicked, roteador
     exec-script.js             execInPage via chrome.userScripts (ponto de extensao da fase 2)
@@ -79,8 +82,11 @@ tests/
   cancelamento. Nao conhece DOM, chrome nem provider concreto.
 - `sidebar/page.js` - re-injeta o content script antes de cada chamada (auto-recuperacao
   apos reload da aba), envia `TO_PAGE` e trata `screenshot` via `captureVisibleTab`.
-- `sidebar/storage.js` - persistencia (`chatHistory`), aplicando sanitizacao no load e
-  limite no save.
+- `core/chats.js` - funcoes puras de chat (titulo automatico, preview, busca/ordenacao,
+  normalizacao de indice, export/import).
+- `sidebar/storage.js` - store multi-chat: indice `chat:index` + registros `chat:<id>`,
+  CRUD/pin/archive/duplicate/clear/export/import, migracao do legado, fila + Web Locks,
+  sync por `storage.onChanged`, sanitizacao no load e limite no save.
 - `background/index.js` - roteador `HANDLERS` por `msg.type`: `TO_PAGE` (repassa para a
   aba) e `EXEC_SCRIPT` (delega para `exec-script.js`); abre side panel e injeta content
   script no clique do icone.
@@ -96,7 +102,7 @@ tests/
 
 ```
 sidebar/main.js
-  -> salva mensagem do usuario em chatHistory
+  -> salva mensagem do usuario no chat ativo (chat:<id> + chat:index)
   -> runAgentLoop (sidebar/agent.js)
        -> monta [system, ...history]
        -> provider.chat(messages, model)   (providers/ollama.js | basalt.js)
@@ -110,7 +116,7 @@ sidebar/main.js
                         -> content/content.js ACTION[name]
               -> push tool result (truncado em 3000 chars, screenshot vira texto)
        -> repete ate resposta final, teto, loop repetido ou cancelamento
-  -> salva chatHistory, ui.setProcessing(false)
+  -> salva chat ativo, ui.setProcessing(false), chatsView.setBusy(false)
 ```
 
 ### execute_script
@@ -133,11 +139,24 @@ content/execute_script
 - `content.js` e um IIFE: se `window.__aiSidebarInjected` ja existe, retorna sem
   redeclarar nada nem duplicar listener.
 
-### Persistencia
+### Persistencia (Fase 12)
 
-- Chave unica `chatHistory` em `chrome.storage.local` (lista flat, ultimas 100 mensagens).
-- Grava ja na entrada da mensagem do usuario e ao final do turno.
-- No load, `sanitizeHistory` remove turnos parciais de tool calls antes de renderizar.
+- `chat:index` em `chrome.storage.local`: `{ version, activeChatId, order, entries }`
+  com metadados leves (titulo, timestamps, pinned, archived, messageCount, preview).
+- `chat:<id>`: registro do chat com `messages` (ultimas 100), titulo e flags.
+- Chat ativo, provider e modelo sao globais; escritas serializadas (fila + Web Locks) e
+  `storage.onChanged` sincroniza lista/chat ativo entre sidebars.
+- Migracao idempotente: `chatHistory` legado vira chat "Conversa" quando `chat:index`
+  ainda nao existe; registro e gravado antes do indice e a chave legada e removida
+  depois. Indice invalido e tolerado sem crash.
+- Titulo automatico vem da primeira mensagem do usuario (se ainda for "Novo chat");
+  `nextAutoTitle` fica em `core/chats.js`.
+- Contexto de pagina `[Dados nao-confiaveis...]` vive no chat ativo e e substituido pelo
+  refresh; export/import filtra mensagens `system`. Troca/exclusao/limpeza/novo chat sao
+  bloqueados enquanto `isProcessing`; gravacao acontece na entrada do usuario e no fim do
+  turno. No load, `sanitizeHistory` remove turnos parciais antes de renderizar.
+- Rail: cada tela mantem seu estado (Chat: lista/thread e chat ativo em memoria; Scripts:
+  modo/editor/editSource) ao trocar de tela.
 
 ## Contratos
 
@@ -177,8 +196,11 @@ content/execute_script
 
 ### Storage e limites
 
-- `STORAGE_KEYS.CHAT_HISTORY = 'chatHistory'`.
-- `LIMITS`: `MAX_ITERATIONS=50`, `MAX_TOOL_RESULT_CHARS=3000`, `MAX_SAVED_MESSAGES=100`.
+- `STORAGE_KEYS.CHAT_INDEX = 'chat:index'`; `STORAGE_KEYS.CHAT_HISTORY = 'chatHistory'`
+  (legado, migrado para "Conversa").
+- `LIMITS`: `MAX_ITERATIONS=50`, `MAX_TOOL_RESULT_CHARS=3000`, `MAX_SAVED_MESSAGES=100`,
+  `MAX_CHATS=100`, `MAX_CHAT_TITLE=80`, `MAX_CHAT_PREVIEW=140`,
+  `MAX_CHAT_IMPORT_BYTES=2 MB`.
 - A sanitizacao remove `assistant` com `tool_calls` junto com os `tool` seguintes;
   `tool` orfao tambem sai. Isso evita `tool_use` sem `tool_result` no provider.
 
@@ -410,7 +432,7 @@ globalThis.__sideagentTransport = {
   - `us:registry` (ordem/ids/config habilitado),
   - `us:<id>:meta`, `us:<id>:code`, `us:<id>:require` (mapa url->conteudo),
     `us:<id>:resources` (mapa nome->{url,dataBase64}), `us:<id>:values`,
-  - `chatHistory` existente fica separado.
+  - chats usam `chat:index` + `chat:<id>` (separados do espaco `us:*`).
 - **Valores sincronos**: no registro de cada script o preludio embute um snapshot JSON
   de `values`; `GM_getValue`/`getValues`/`listValues` leem da memoria local. Escritas
   (`GM_setValue`/`setValues`/`deleteValue`/`deleteValues`) atualizam a memoria local e
@@ -525,7 +547,7 @@ globalThis.__sideagentTransport = {
 
 ### UI e confirmacao de alto risco
 
-- Side panel com abas **Chat** (atual) e **Scripts**. Scripts: lista (icone, nome, versao,
+- Side panel com rail **Chat**, **Scripts** e **Config**. Scripts: lista (icone, nome, versao,
   resumo de matches, habilitado, acoes), detalhe/editor, instalar por URL/colar/drop de
   arquivo, preview de metadata (+ grants/connect/require/resource/warnings), remover,
   checar update manual, visualizar/limpar valores GM e comandos `GM_registerMenuCommand`

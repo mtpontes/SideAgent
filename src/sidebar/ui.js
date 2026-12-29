@@ -22,6 +22,21 @@ export const els = {
   navScripts: document.getElementById('nav-scripts'),
   navConfig: document.getElementById('nav-config'),
   chatView: document.getElementById('chat-view'),
+  chatListPanel: document.getElementById('chat-list-panel'),
+  chatThreadPanel: document.getElementById('chat-thread-panel'),
+  chatList: document.getElementById('chat-list'),
+  chatListBanner: document.getElementById('chat-list-banner'),
+  chatSearch: document.getElementById('chat-search'),
+  showArchived: document.getElementById('show-archived'),
+  newChatBtn: document.getElementById('new-chat-btn'),
+  newChatThreadBtn: document.getElementById('new-chat-thread-btn'),
+  chatListBtn: document.getElementById('chat-list-btn'),
+  chatTitleBtn: document.getElementById('chat-title-btn'),
+  chatTitle: document.getElementById('chat-title'),
+  chatTitleInput: document.getElementById('chat-title-input'),
+  importChatBtn: document.getElementById('import-chat-btn'),
+  chatImportInput: document.getElementById('chat-import-input'),
+  clearChatsBtn: document.getElementById('clear-chats-btn'),
   scriptsView: document.getElementById('scripts-view'),
   configView: document.getElementById('config-view'),
   scriptsRoot: document.getElementById('scripts-root'),
@@ -63,6 +78,10 @@ function renderAgentContent(container, content) {
       container.appendChild(div);
     }
   }
+}
+
+export function clearChat() {
+  els.chat.innerHTML = '';
 }
 
 export function addMessage(role, content, extra) {

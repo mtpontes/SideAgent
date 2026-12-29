@@ -10,6 +10,9 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 - **Modelos dinamicos**: lista automaticamente os modelos disponiveis em cada provider
 - **Contexto de pagina**: o agente ve automaticamente a pagina onde esta
 - **Navegacao por rail**: painel lateral fixo com telas Chat, Scripts e Config
+- **Multiplos chats**: historico de conversas com lista, busca, fixar, arquivar, duplicar,
+  renomear, excluir, exportar/importar JSON e migracao do historico antigo; cada chat tem
+  seu proprio contexto e o rail lembra a tela/conversa/script abertos
 - **Temas**: escuro neutro (padrao) e Shades of Purple (inspirado no tema VS Code),
   selecionaveis na tela Config; tokens/componentes em `src/styles` e guia em
   `DESIGN_SYSTEM.md`
@@ -92,9 +95,10 @@ Para verificar manualmente se o Basalt esta acessivel:
 - `src/styles/` - Design system: `tokens.css` (tokens/temas `default` e
   `shades-of-purple`), `base.css`, `components.css`; `src/shared/theme.js` gerencia o tema
 - `src/sidebar/` - Interface e logica do chat: `sidebar.html`, `sidebar.css`,
-  `main.js` (orquestracao), `ui.js` (DOM/render), `agent.js` (loop de tool calls),
-  `page.js` (injecao do content script, sendToPage, screenshot), `storage.js` (historico),
-  `scripts-view.js` (aba Scripts: install/editor/valores/menus/updates)
+  `main.js` (orquestracao), `ui.js` (DOM/render), `chats-view.js` (lista/thread de chats),
+  `agent.js` (loop de tool calls), `page.js` (injecao do content script, sendToPage,
+  screenshot), `storage.js` (store multi-chat), `scripts-view.js` (tela Scripts:
+  editor/valores/menus/updates)
 - `src/background/userscripts/` - gerenciador de userscripts (store, registry, bridge,
   values, commands, installer, update, xhr offscreen/DNR, downloads, notifications);
   `src/userscripts/runtime/` - companion/transportes estaticos; `src/offscreen/` - offscreen
@@ -102,7 +106,8 @@ Para verificar manualmente se o Basalt esta acessivel:
 - `src/content/content.js` - Content script (executa as acoes no DOM)
 - `src/providers/` - Registry (`index.js`) e adapters Ollama (`ollama.js`) e Basalt (`basalt.js`)
 - `src/core/` - Logica pura testavel: `tools.js` (TOOLS + SYSTEM_PROMPT),
-  `anthropic.js` (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite)
+  `anthropic.js` (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite),
+  `chats.js` (titulos/preview/ordenacao/busca/export-import de chats), `markdown.js`
 - `src/background/` - Service worker (`index.js`) e execucao via userScripts (`exec-script.js`)
 - `src/shared/constants.js` - Tipos de mensagem, caminho do content script, chaves e limites
 - `tests/` - Testes unitarios (`node --test`)
@@ -174,12 +179,13 @@ A conexao se restabelece sozinha.
 ### Historico de conversa nao sobrevivia a recarga
 
 Fechar a sidebar ou recarregar a extensao apagava o chat. Solucao: persistencia
-em `chrome.storage.local` (chave `chatHistory`, ultimas 100 mensagens), salvando
-ja na entrada de cada mensagem do usuario. Detalhe chato: se a extensao recarregar
-no MEIO do loop de tool calls, o historico salvo fica parcial (tool_use sem
-tool_result correspondente) e os providers rejeitam a requisicao. `restoreHistory`
-por isso remove mensagens orfas (assistant com tool_calls e tool results
-sem par) na restauracao.
+em `chrome.storage.local` (`chat:index` + `chat:<id>`, ultimas 100 mensagens por chat),
+salvando ja na entrada de cada mensagem do usuario. Detalhe chato: se a extensao
+recarregar no MEIO do loop de tool calls, o historico salvo fica parcial (tool_use sem
+tool_result correspondente) e os providers rejeitam a requisicao. Por isso a
+restauracao remove mensagens orfas (assistant com tool_calls e tool results sem par).
+O formato antigo de chave unica `chatHistory` e migrado automaticamente para um chat
+"Conversa" na primeira abertura.
 
 ### API Anthropic exige tool_results agrupados
 
@@ -214,7 +220,7 @@ e disparar eventos `input` e `change` manualmente (trick do React).
 
 - A extensao precisa de permissao para todas as URLs (`<all_urls>`) para funcionar em qualquer site
 - O agente pode executar JavaScript arbitrario - use apenas em sitios confiaveis
-- O historico de conversa e persistido em `chrome.storage.local` (chave `chatHistory`,
-  ultimas 100 mensagens) e sobrevive a recarga da extensao e a fechar/abrir o painel
+- Os chats sao persistidos em `chrome.storage.local` (`chat:index` + `chat:<id>`, ultimas
+  100 mensagens por chat) e sobrevivem a recarga da extensao e a fechar/abrir o painel
 - O modelo escolhido precisa suportar tool calling para o agente funcionar (ex.: llama3.1)
 - Em `chrome://` e paginas da web store a injecao e ignorada silenciosamente
