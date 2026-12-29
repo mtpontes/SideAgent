@@ -9,17 +9,18 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 - **Tool calls nativas**: clique, digitar, extrair texto, screenshot e script customizado
 - **Modelos dinamicos**: lista automaticamente os modelos disponiveis em cada provider
 - **Contexto de pagina**: o agente ve automaticamente a pagina onde esta
+- **Navegacao por rail**: painel lateral fixo com telas Chat, Scripts e Config
 - **Temas**: escuro neutro (padrao) e Shades of Purple (inspirado no tema VS Code),
-  selecionaveis nas configuracoes (icone de engrenagem no header); tokens/componentes em
-  `src/styles` e guia em `DESIGN_SYSTEM.md`
+  selecionaveis na tela Config; tokens/componentes em `src/styles` e guia em
+  `DESIGN_SYSTEM.md`
 - **Contexto automatico**: atualiza o contexto da pagina ao trocar de aba/navegar e antes de
   enviar mensagens (ativavel/desativavel nas configuracoes); indicador de pagina e status
   de conexao ao vivo no header
 - **Gerenciador de userscripts**: aba Scripts na sidebar para instalar por URL/colar/drop,
   editar, ativar/desativar, remover, ver valores GM/menus/updates; o agente tambem cria,
   edita e depura userscripts (com confirmacao de alto risco e logs via `GM_log`);
-  interceptacao automatica de `.user.js` (pagina de instalacao propria, com toggle na aba
-  Scripts) e suporte a `GM_audio`/`window.onurlchange`
+  interceptacao automatica de `.user.js` (pagina de instalacao propria, com toggle na tela
+  Config) e suporte a `GM_audio`/`window.onurlchange`
 
 ## Instalacao
 

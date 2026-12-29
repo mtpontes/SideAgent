@@ -12,19 +12,18 @@ export const els = {
   modelSelect: document.getElementById('model-select'),
   themeSelect: document.getElementById('theme-select'),
   connectionIndicator: document.getElementById('connection-indicator'),
-  settingsBtn: document.getElementById('settings-btn'),
-  settingsPanel: document.getElementById('settings-panel'),
-  settingsClose: document.getElementById('settings-close'),
   autoRefreshInput: document.getElementById('auto-refresh'),
   autoInterceptInput: document.getElementById('auto-intercept'),
   autoExecuteScriptsInput: document.getElementById('auto-execute-scripts'),
   autoSaveScriptsInput: document.getElementById('auto-save-scripts'),
   statusLine: document.getElementById('status-line'),
   typingDots: document.getElementById('typing-dots'),
-  tabChat: document.getElementById('tab-chat'),
-  tabScripts: document.getElementById('tab-scripts'),
+  navChat: document.getElementById('nav-chat'),
+  navScripts: document.getElementById('nav-scripts'),
+  navConfig: document.getElementById('nav-config'),
   chatView: document.getElementById('chat-view'),
   scriptsView: document.getElementById('scripts-view'),
+  configView: document.getElementById('config-view'),
   scriptsRoot: document.getElementById('scripts-root'),
   modalRoot: document.getElementById('modal-root'),
 };
@@ -131,16 +130,21 @@ export function showModelMessage(text) {
   els.modelSelect.appendChild(opt);
 }
 
-export function switchTab(name) {
-  const scripts = name === 'scripts';
-  els.tabChat.classList.toggle('active', !scripts);
-  els.tabScripts.classList.toggle('active', scripts);
-  els.tabChat.setAttribute('aria-selected', String(!scripts));
-  els.tabScripts.setAttribute('aria-selected', String(scripts));
-  els.tabChat.tabIndex = scripts ? -1 : 0;
-  els.tabScripts.tabIndex = scripts ? 0 : -1;
-  els.chatView.classList.toggle('active', !scripts);
-  els.scriptsView.classList.toggle('active', scripts);
+const SCREENS = {
+  chat: { button: els.navChat, view: els.chatView },
+  scripts: { button: els.navScripts, view: els.scriptsView },
+  config: { button: els.navConfig, view: els.configView },
+};
+
+export function switchScreen(name) {
+  const active = SCREENS[name] ? name : 'chat';
+  for (const [key, screen] of Object.entries(SCREENS)) {
+    const on = key === active;
+    screen.button.classList.toggle('active', on);
+    if (on) screen.button.setAttribute('aria-current', 'page');
+    else screen.button.removeAttribute('aria-current');
+    screen.view.classList.toggle('active', on);
+  }
 }
 
 export function cancelConfirm() {

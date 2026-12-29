@@ -18,6 +18,8 @@ Este documento e a referencia para novas features, incluindo as fases 2 e 3 do `
   provider/executor/hooks).
 - **Chrome APIs so na borda.** `chrome.*` aparece em `src/sidebar/page.js`,
   `src/sidebar/storage.js`, `src/background/*` e `src/content/content.js`.
+- **Navegacao por rail:** a sidebar usa um rail lateral fixo (`Chat`, `Scripts`, `Config`)
+  que troca telas em `ui.switchScreen`; `Config` virou tela dedicada (sem popover no header).
 - **Sem globais.** Estado da UI vive em `src/sidebar/main.js`; nada e pendurado em
   `window` (unica excecao: o guard `window.__aiSidebarInjected` do content script).
 - **Seguranca preservada.** As mitigacoes listadas em `AGENTS.md` continuam obrigatorias.

@@ -162,32 +162,7 @@ async function loadModels() {
 
 // --- Configuracoes ---
 
-function setSettingsOpen(open) {
-  els.settingsPanel.classList.toggle('hidden', !open);
-  els.settingsBtn.setAttribute('aria-expanded', String(open));
-  if (open) els.themeSelect?.focus();
-}
-
 async function initSettings() {
-  els.settingsBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    setSettingsOpen(els.settingsPanel.classList.contains('hidden'));
-  });
-  els.settingsClose.addEventListener('click', () => {
-    setSettingsOpen(false);
-    els.settingsBtn.focus();
-  });
-  document.addEventListener('mousedown', (e) => {
-    if (els.settingsPanel.classList.contains('hidden')) return;
-    if (els.settingsPanel.contains(e.target) || els.settingsBtn.contains(e.target)) return;
-    setSettingsOpen(false);
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !els.settingsPanel.classList.contains('hidden')) {
-      setSettingsOpen(false);
-      els.settingsBtn.focus();
-    }
-  });
   els.autoRefreshInput.addEventListener('change', async () => {
     autoRefreshEnabled = els.autoRefreshInput.checked;
     try {
@@ -421,18 +396,17 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url || changeInfo.status === 'complete') scheduleAutoRefresh();
 });
 
-// --- Tema / Tabs / Scripts ---
+// --- Tema / Navegacao / Scripts ---
 
 initTheme(els.themeSelect).catch(() => {});
 initScriptsView();
 
-els.tabChat.addEventListener('click', () => ui.switchTab('chat'));
-els.tabScripts.addEventListener('click', () => {
-  ui.switchTab('scripts');
+els.navChat.addEventListener('click', () => ui.switchScreen('chat'));
+els.navScripts.addEventListener('click', () => {
+  ui.switchScreen('scripts');
   refreshScriptsView();
 });
-els.tabChat.tabIndex = 0;
-els.tabScripts.tabIndex = -1;
+els.navConfig.addEventListener('click', () => ui.switchScreen('config'));
 
 // --- Init ---
 

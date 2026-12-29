@@ -11,101 +11,111 @@
 </head>
 <body>
   <div id="app">
-    <header id="header">
-      <div class="brand-row">
-        <div class="brand">
-          <img class="brand-icon" src="../../icons/icon32.png" alt="" width="20" height="20">
+    <aside class="rail" aria-label="Navegacao">
+      <div class="rail-brand" title="SideAgent">
+        <img src="../../icons/icon32.png" alt="" width="24" height="24">
+      </div>
+      <nav class="rail-nav" aria-label="Secoes">
+        <button id="nav-chat" class="rail-item active" type="button" title="Chat" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"></path>
+          </svg>
+          <span>Chat</span>
+        </button>
+        <button id="nav-scripts" class="rail-item" type="button" title="Scripts">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m16 18 6-6-6-6"></path>
+            <path d="m8 6-6 6 6 6"></path>
+          </svg>
+          <span>Scripts</span>
+        </button>
+        <button id="nav-config" class="rail-item" type="button" title="Configuracoes">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"></path>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+          </svg>
+          <span>Config</span>
+        </button>
+      </nav>
+    </aside>
+
+    <div class="main">
+      <header id="header">
+        <div class="brand-row">
           <span class="brand-name">SideAgent</span>
+          <span id="page-indicator" title="Pagina atual">Nenhuma pagina conectada</span>
+          <div class="header-actions">
+            <button id="refresh-context" class="btn-icon" title="Atualizar contexto da pagina" aria-label="Atualizar contexto da pagina">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 0 1-15.36 6.36L3 16"></path>
+                <path d="M3 21v-5h5"></path>
+                <path d="M3 12a9 9 0 0 1 15.36-6.36L21 8"></path>
+                <path d="M21 3v5h-5"></path>
+              </svg>
+            </button>
+          </div>
         </div>
-        <span id="page-indicator" title="Pagina atual">Nenhuma pagina conectada</span>
-        <div class="header-actions">
-          <button id="refresh-context" class="btn-icon" title="Atualizar contexto da pagina" aria-label="Atualizar contexto da pagina">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 12a9 9 0 0 1-15.36 6.36L3 16"></path>
-              <path d="M3 21v-5h5"></path>
-              <path d="M3 12a9 9 0 0 1 15.36-6.36L21 8"></path>
-              <path d="M21 3v5h-5"></path>
-            </svg>
-          </button>
-          <button id="settings-btn" class="btn-icon" title="Configuracoes" aria-label="Configuracoes" aria-expanded="false" aria-controls="settings-panel">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"></path>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
-            </svg>
-          </button>
+        <div class="header-controls">
+          <select id="provider-select" class="select" title="Provider" aria-label="Provider"></select>
+          <select id="model-select" class="select" title="Modelo" aria-label="Modelo">
+            <option value="">Carregando...</option>
+          </select>
+          <span id="connection-indicator" class="connection-dot" role="img" aria-label="Conexao com o modelo desconhecida" title="Conexao com o modelo desconhecida"></span>
         </div>
-      </div>
-      <div class="header-controls">
-        <select id="provider-select" class="select" title="Provider" aria-label="Provider"></select>
-        <select id="model-select" class="select" title="Modelo" aria-label="Modelo">
-          <option value="">Carregando...</option>
-        </select>
-        <span id="connection-indicator" class="connection-dot" role="img" aria-label="Conexao com o modelo desconhecida" title="Conexao com o modelo desconhecida"></span>
-      </div>
+      </header>
 
-      <div id="settings-panel" class="settings-panel hidden" role="dialog" aria-label="Configuracoes">
-        <div class="settings-header">
-          <span class="section-title">Configuracoes</span>
-          <button id="settings-close" class="btn-icon btn-icon-sm" type="button" title="Fechar" aria-label="Fechar configuracoes">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M18 6 6 18"></path>
-              <path d="m6 6 12 12"></path>
-            </svg>
-          </button>
-        </div>
-        <label class="settings-row">
-          <span>Tema</span>
-          <select id="theme-select" class="select" aria-label="Tema"></select>
-        </label>
-        <label class="settings-row">
-          <span>Atualizar contexto de pagina automaticamente</span>
-          <input id="auto-refresh" type="checkbox" class="switch-input" aria-label="Atualizar contexto de pagina automaticamente">
-        </label>
-        <label class="settings-row">
-          <span>Interceptar .user.js</span>
-          <input id="auto-intercept" type="checkbox" class="switch-input" aria-label="Interceptar .user.js">
-        </label>
-        <label class="settings-row">
-          <span>Permitir execucao automatica de scripts temporarios</span>
-          <input id="auto-execute-scripts" type="checkbox" class="switch-input" aria-label="Permitir execucao automatica de scripts temporarios">
-        </label>
-        <label class="settings-row">
-          <span>Permitir criacao e atualizacao automatica de scripts guardados</span>
-          <input id="auto-save-scripts" type="checkbox" class="switch-input" aria-label="Permitir criacao e atualizacao automatica de scripts guardados">
-        </label>
-      </div>
-    </header>
+      <div id="chat-view" class="view active">
+        <div id="chat" aria-live="polite"></div>
 
-    <nav id="tabs" class="tabs" role="tablist" aria-label="Secoes da extensao">
-      <button id="tab-chat" class="tab active" role="tab" aria-selected="true" aria-controls="chat-view" data-tab="chat">Chat</button>
-      <button id="tab-scripts" class="tab" role="tab" aria-selected="false" aria-controls="scripts-view" data-tab="scripts">Scripts</button>
-    </nav>
-
-    <div id="chat-view" class="view active" role="tabpanel" aria-labelledby="tab-chat">
-      <div id="chat" aria-live="polite"></div>
-
-      <div id="input-area">
-        <div id="status-line" class="status-line" hidden>
-          <span id="typing-dots" class="typing-dots" aria-hidden="true" hidden><span></span><span></span><span></span></span>
-          <span id="status-text" role="status" aria-live="polite"></span>
-        </div>
-        <div class="composer">
-          <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1" aria-label="Mensagem"></textarea>
-          <button id="send-btn" class="btn-primary btn-send" title="Enviar" aria-label="Enviar">
-            <svg class="icon icon-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M22 2 11 13"></path>
-              <path d="m22 2-7 20-4-9-9-4Z"></path>
-            </svg>
-            <svg class="icon icon-stop" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
-              <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
-            </svg>
-          </button>
+        <div id="input-area">
+          <div id="status-line" class="status-line" hidden>
+            <span id="typing-dots" class="typing-dots" aria-hidden="true" hidden><span></span><span></span><span></span></span>
+            <span id="status-text" role="status" aria-live="polite"></span>
+          </div>
+          <div class="composer">
+            <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1" aria-label="Mensagem"></textarea>
+            <button id="send-btn" class="btn-primary btn-send" title="Enviar" aria-label="Enviar">
+              <svg class="icon icon-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 2 11 13"></path>
+                <path d="m22 2-7 20-4-9-9-4Z"></path>
+              </svg>
+              <svg class="icon icon-stop" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
-    </div>
 
-    <div id="scripts-view" class="view" role="tabpanel" aria-labelledby="tab-scripts">
-      <div id="scripts-root"></div>
+      <div id="scripts-view" class="view">
+        <div id="scripts-root"></div>
+      </div>
+
+      <div id="config-view" class="view">
+        <div class="config-screen">
+          <h2 class="view-title">Configuracoes</h2>
+          <label class="settings-row">
+            <span>Tema</span>
+            <select id="theme-select" class="select" aria-label="Tema"></select>
+          </label>
+          <label class="settings-row">
+            <span>Atualizar contexto de pagina automaticamente</span>
+            <input id="auto-refresh" type="checkbox" class="switch-input" aria-label="Atualizar contexto de pagina automaticamente">
+          </label>
+          <label class="settings-row">
+            <span>Interceptar .user.js</span>
+            <input id="auto-intercept" type="checkbox" class="switch-input" aria-label="Interceptar .user.js">
+          </label>
+          <label class="settings-row">
+            <span>Permitir execucao automatica de scripts temporarios</span>
+            <input id="auto-execute-scripts" type="checkbox" class="switch-input" aria-label="Permitir execucao automatica de scripts temporarios">
+          </label>
+          <label class="settings-row">
+            <span>Permitir criacao e atualizacao automatica de scripts guardados</span>
+            <input id="auto-save-scripts" type="checkbox" class="switch-input" aria-label="Permitir criacao e atualizacao automatica de scripts guardados">
+          </label>
+        </div>
+      </div>
     </div>
 
     <div id="modal-root" class="modal-overlay hidden"></div>

@@ -96,10 +96,11 @@ Contraste conferido (texto/fundo, texto/surface, texto/raised >= 4.5:1; accent/o
   `.scripts-toolbar`, `.view-title`, `.section-title`, `.empty-state`, `.flex-spacer`.
 - Feedback: `.banner` (`.error`), `.preview-box` (`.error`), `.muted`, `.badge`
   (`.badge-muted`), `.switch-input`/`.switch-label`.
-- Navegacao: `.tabs` / `.tab` (`.active`, segmentadas), `.menu-list` / `.menu-row`.
-- Header/settings: `.brand-row`, `.brand`, `.header-actions`, `.header-controls`,
-  `.connection-dot` (`.is-online`/`.is-offline`), `.settings-panel`/`.settings-row`
-  (aberto pelo icone de engrenagem ao lado do refresh; tema + toggles de contexto
+- Navegacao: `.rail` / `.rail-brand` / `.rail-nav` / `.rail-item` (`.active`, `aria-current`)
+  com telas Chat, Scripts e Config; `.menu-list` / `.menu-row`.
+- Header/config: `.brand-row`, `.brand-name`, `.header-actions`, `.header-controls`,
+  `.connection-dot` (`.is-online`/`.is-offline`), `.config-screen`/`.settings-row`
+  (tela Config do rail; tema + toggles de contexto
   automatico `ui:autoRefreshContext`, interceptacao `.user.js`, execucao automatica de
   scripts temporarios `ui:autoExecuteScripts` e criacao/atualizacao automatica de scripts
   guardados `ui:autoSaveScripts`).

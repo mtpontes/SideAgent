@@ -429,42 +429,6 @@ input[type="file"]::file-selector-button:hover {
   padding: var(--space-2) 0;
 }
 
-/* Abas segmentadas */
-.tabs {
-  display: flex;
-  gap: var(--space-1);
-  margin: var(--space-4) var(--space-5) 0;
-  padding: var(--space-1);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-  flex-shrink: 0;
-}
-.tab {
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  padding: var(--space-3) var(--space-4);
-  transition: color var(--motion-fast) var(--ease),
-    background-color var(--motion-fast) var(--ease);
-}
-.tab:hover {
-  color: var(--color-text);
-  background: var(--color-surface-hover);
-}
-.tab.active {
-  color: var(--color-accent);
-  background: var(--color-accent-soft);
-}
-
 /* Modal */
 .modal-overlay {
   position: fixed;
@@ -521,7 +485,8 @@ input[type="file"]::file-selector-button:hover {
 .preview-box::-webkit-scrollbar,
 .code-editor::-webkit-scrollbar,
 .modal-message::-webkit-scrollbar,
-.md-code::-webkit-scrollbar {
+.md-code::-webkit-scrollbar,
+.config-screen::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
@@ -530,7 +495,8 @@ input[type="file"]::file-selector-button:hover {
 .preview-box::-webkit-scrollbar-track,
 .code-editor::-webkit-scrollbar-track,
 .modal-message::-webkit-scrollbar-track,
-.md-code::-webkit-scrollbar-track {
+.md-code::-webkit-scrollbar-track,
+.config-screen::-webkit-scrollbar-track {
   background: transparent;
 }
 #chat::-webkit-scrollbar-thumb,
@@ -538,7 +504,8 @@ input[type="file"]::file-selector-button:hover {
 .preview-box::-webkit-scrollbar-thumb,
 .code-editor::-webkit-scrollbar-thumb,
 .modal-message::-webkit-scrollbar-thumb,
-.md-code::-webkit-scrollbar-thumb {
+.md-code::-webkit-scrollbar-thumb,
+.config-screen::-webkit-scrollbar-thumb {
   background: var(--color-border-strong);
   border-radius: 3px;
 }
