@@ -10,6 +10,31 @@ O historico das fases ja concluidas (0, 1, 2, 3 e 5), descoberta, fontes e decis
 produto fica em `.artifacts/ROADMAP-IMPLEMENTED.md` (nao versionado). A definicao de
 arquitetura vigente esta em `ARCHITECTURE.md`.
 
+## Sumario das fases pendentes
+
+- **Fase 4 - Servidor MCP local (opcional)**: expor o SideAgent como servidor MCP para
+  agentes externos na maquina, via sidecar local com pareamento e autorizacao por aba.
+  Status: nao iniciada.
+- **Fase 6 - Modo de selecao de elementos**: inspetor na pagina com selecao multipla
+  enumerada e visivel ao agente (`get_page_context`, acoes por "elemento N").
+  Status: nao iniciada.
+- **Fase 7 - Provedores externos e locais**: OpenAI, Anthropic, Gemini e
+  OpenAI-compatible, com forte suporte local-first (presets LM Studio/vLLM/llama.cpp/
+  LocalAI/Jan etc.), configuracao/credenciais e streaming. Status: nao iniciada.
+- **Fase 8 - Automacoes estilo Puppeteer**: fluxos programaveis/gravaveis executados na
+  extensao, com exportacao/runner Puppeteer/Playwright opcional. Status: nao iniciada.
+- **Fase 9 - Schedules/cron**: agendamento local de fluxos, userscripts, prompts ao
+  agente e scripts JS, com historico, notificacoes e opt-in de seguranca.
+  Status: nao iniciada.
+- **Fase 10 - Skills do agente**: pacotes `SKILL.md` com instrucoes/arquivos de
+  referencia carregados sob demanda, com UI de importacao/edicao e limites de contexto.
+  Status: nao iniciada.
+- **Fase 11 - Cliente MCP**: consumir servidores MCP HTTP/SSE e stdio (via sidecar)
+  como tools/resources/prompts dinamicos no loop do agente. Status: nao iniciada.
+- **Fase 12 - Multiplos chats e historico**: threads nomeadas com criar/trocar/renomear/
+  excluir/buscar, migracao do `chatHistory` flat e sincronizacao entre sidebars. Shell
+  de navegacao lateral (Chat/Scripts/Config) pronto; Status: nao iniciada.
+
 ## Fase 4 - Servidor MCP local para agentes externos (opcional, pos-roadmap)
 
 Objetivo: expor as capacidades do SideAgent como tools MCP para qualquer agente
