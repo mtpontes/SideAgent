@@ -129,7 +129,8 @@ userscript passam por confirmacao de alto risco (`confirmAction` em `agent.js`/`
   ao limpar), limite de 50 (`MAX_SELECTED_ELEMENTS`).
 - Overlay em shadow DOM fechado (`__sideagent_picker_host`, `pointer-events: none`):
   selecionados persistentes em laranja `#f0883e` com badge numerado preso ao elemento;
-  hover candidato em azul `#58a6ff` com tooltip; hover na lista da sidebar usa anel extra.
+  hover candidato em azul `#58a6ff` com tooltip; hover na lista da sidebar usa anel extra;
+  clicar de novo no mesmo elemento remove a selecao (toggle) mantendo o modo ativo.
 - Content script envia `PICK_EVENT` via `chrome.runtime.sendMessage`; a sidebar escuta por
   `currentTabId`. Barra/lista ficam acima do composer (`elements-view.js`).
 - `get_page_context` inclui `selectedElements` e `pickerActive`; tool dedicada

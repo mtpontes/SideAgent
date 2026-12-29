@@ -461,6 +461,13 @@ function onPickEvent(msg, sender) {
       setTimeout(() => ui.setStatus('Pronto'), 1500);
     }
     if (autoRefreshEnabled) scheduleAutoRefresh(200);
+  } else if (msg.action === 'deselected') {
+    applyPickerState(true, msg.selections || []);
+    if (msg.number != null) {
+      ui.setStatus(`Elemento ${msg.number} removido da selecao`);
+      setTimeout(() => ui.setStatus('Pronto'), 1500);
+    }
+    if (autoRefreshEnabled) scheduleAutoRefresh(200);
   } else if (msg.action === 'pick_stopped') {
     applyPickerState(false, msg.selections || []);
     ui.setStatus('Selecao encerrada');

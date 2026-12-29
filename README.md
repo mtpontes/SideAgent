@@ -10,7 +10,8 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 - **Modelos dinamicos**: lista automaticamente os modelos disponiveis em cada provider
 - **Contexto de pagina**: o agente ve automaticamente a pagina onde esta
 - **Selecao de elementos**: modo inspetor na pagina com destaque persistente, badges
-  numerados, hover/tooltip, lista na sidebar (remover/limpar/hover destaca) e acesso do
+  numerados, hover/tooltip, clicar de novo remove o item, lista na sidebar
+  (remover/limpar/hover destaca) e acesso do
   agente por `get_selected_elements`/`selectedElements` para referenciar "elemento N"
 - **Navegacao por rail**: painel lateral fixo com telas Chat, Scripts, Skills, MCP, Provedores e Config
 - **Multiplos chats**: historico de conversas com lista, busca, fixar, arquivar, duplicar,

@@ -241,9 +241,11 @@ content/execute_script
   `#58a6ff` + tooltip `tag#id.classes`); hover na lista (anel/brilho extra). Posicoes
   atualizadas em scroll/resize/RAF + ResizeObserver dos selecionados; badges sao ocultados
   se o elemento sair da viewport/for desconectado.
-- Captura em fase de captura (`pointerdown` seleciona, demais eventos de mouse/click sao
-  bloqueados com preventDefault/stopImmediatePropagation); `Esc` encerra o modo via
-  `stopPicker(true)` e notifica a sidebar; clicar em elemento ja selecionado nao duplica.
+- Captura em fase de captura (`pointerdown` seleciona/remove, demais eventos de mouse/click
+  sao bloqueados com preventDefault/stopImmediatePropagation); `Esc` encerra o modo via
+  `stopPicker(true)` e notifica a sidebar; clicar em elemento ja selecionado remove a
+  selecao (toggle) e envia `PICK_EVENT` com `action: 'deselected'`, mantendo o modo ativo
+  e os numeros dos demais estaveis.
 - Selector unico evoluido em `buildSelector`: id -> name -> data-testid/aria-label -> caminho
   com `nth-of-type`/classes escapadas, validando unicidade via `querySelectorAll`.
 - Snapshot: `number`, `ref` (`sel_N`), `selector`, `tag`, `id`, `classes`, `text` (max 160,

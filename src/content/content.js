@@ -290,8 +290,11 @@
     if (!selector) return;
     const existing = pickState.selections.find((rec) => rec.el === el || rec.selector === selector);
     if (existing) {
+      const number = existing.number;
+      removeSelection(number);
       pickState.hoverEl = el;
       scheduleOverlayUpdate();
+      sendPickEvent('deselected', { number, selections: publicSelections() });
       return;
     }
     if (pickState.selections.length >= PICK_LIMIT) {
