@@ -1,6 +1,7 @@
 // Entry da sidebar: estado da UI, eventos e init. Orquestra providers,
 // loop de agente, storage e ponte com a pagina.
 import { PROVIDERS, getProvider } from '../providers/index.js';
+import { parseUserscriptMeta } from '../core/userscript-meta.js';
 import { loadChatHistory, saveChatHistory } from './storage.js';
 import { sendToPage, executeToolCall } from './page.js';
 import { runAgentLoop } from './agent.js';
@@ -56,6 +57,37 @@ async function loadModels() {
 
 // --- Loop da conversa ---
 
+function formatConfirmMessage(tc, parsedArgs) {
+  const name = tc.function.name;
+  if (name === 'create_script' || name === 'update_script') {
+    const source = String(parsedArgs.code || '');
+    const parsed = parseUserscriptMeta(source);
+    const meta = parsed.meta;
+    const lines = [];
+    if (meta) {
+      lines.push(
+        `Nome: ${meta.name || '(sem nome)'}`,
+        `Versao: ${meta.version || '(sem versao)'}`,
+        `Matches: ${(meta.matches || []).slice(0, 5).join(', ') || '(nenhum)'}`,
+        `Grants: ${(meta.grants || []).join(', ') || '(nenhum)'}`,
+      );
+    }
+    if (parsed.errors.length) lines.push(`Erros de metadata: ${parsed.errors.join('; ')}`);
+    if (parsed.warnings.length) lines.push(`Avisos: ${parsed.warnings.slice(0, 4).join('; ')}`);
+    const preview = source.length > 1200 ? `${source.slice(0, 1200)}\n...` : source;
+    lines.push('', 'Codigo:', preview);
+    return lines.join('\n');
+  }
+  if (name === 'delete_script') return `Remover o script ${parsedArgs.id}? Os valores GM tambem serao apagados.`;
+  if (name === 'toggle_script') {
+    return `${parsedArgs.enabled ? 'Ativar' : 'Desativar'} o script ${parsedArgs.id}?`;
+  }
+  if (name === 'apply_update') {
+    return `Aplicar o update disponivel do script ${parsedArgs.id}? O novo codigo executara nas mesmas paginas.`;
+  }
+  return `Executar ${name}?\n\n${JSON.stringify(parsedArgs, null, 2)}`;
+}
+
 async function processUserMessage(userText) {
   ui.setProcessing(true);
   ui.setStatus('Pensando...');
@@ -84,8 +116,8 @@ async function processUserMessage(userText) {
     executeTool: (tc) => executeToolCall(currentTabId, tc),
     isCancelled: () => cancelRequested,
     confirmAction: (tc, parsedArgs) => ui.confirmDialog({
-      title: 'Confirmar acao do agente',
-      message: `Executar ${tc.function.name}?\n\n${JSON.stringify(parsedArgs, null, 2)}`,
+      title: `Confirmar ${tc.function.name}`,
+      message: formatConfirmMessage(tc, parsedArgs),
       confirmText: 'Executar',
     }),
     hooks: {

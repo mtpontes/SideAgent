@@ -253,6 +253,18 @@ content/execute_script
 Decisoes fechadas a partir do review do discovery e do spike real no Chrome 159
 (`.artifacts/spike-results.md` e `.artifacts/discovery-closure.md`, nao versionados).
 
+Fase 3 (implementada em 2026-12-29): o agente ganhou as tools `get_scripts`, `get_script`,
+`create_script`, `update_script`, `delete_script`, `toggle_script`, `check_update`,
+`apply_update` e `get_script_logs` em `src/core/tools.js`, roteadas por
+`src/sidebar/userscript-tools.js` -> `US_CMD` (sem passar pelo content script). Mutacoes
+(`create/update/delete/toggle/apply_update`) sao de alto risco e passam por
+`confirmAction`/`ui.confirmDialog`; leitura (`get_scripts/get_script/check_update/
+get_script_logs`) e livre. `get_script`/`get_script_logs` usam limite de resultado maior
+(`MAX_SCRIPT_RESULT_CHARS = 12000`). `GM_log`/`GM.log` agora tambem envia `log` pelo
+transporte; o background guarda buffer em memoria por `tabId:scriptId` (100 eventos) e o
+comando `logs` alimenta `get_script_logs`. Testado via harness CDP (log capturado por
+`US_CMD logs`).
+
 Status (2026-12-29): etapas 1-4 implementadas. Modulos reais: `src/core/userscript-*`,
 `src/core/gm-shim.js`, `src/background/userscripts/{store,values,registry,bridge,commands,installer,update,xhr,downloads,notifications,offscreen}.js`,
 `src/userscripts/runtime/{companion,main-transport,user-script-transport,match-runtime}.js`,

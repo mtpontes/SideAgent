@@ -466,3 +466,21 @@ test('generateShim retorna expressao avaliavel com GM/GM_info/api', () => {
   assert.equal(typeof result.api.GM_getValue, 'function');
   assert.equal(result.GM_info.script.name, 'G');
 });
+
+test('GM_log envia log ao transporte alem do console', async () => {
+  const transport = makeTransport();
+  const logs = [];
+  const bundle = buildScriptBundle({
+    meta: { name: 'Log', grants: ['GM_log'] },
+    scriptId: 'sid9',
+    token: 'tok9',
+    userCode: 'GM_log("hello", { a: 1 }); GM.log("dot");',
+  });
+  runBundle(bundle, { transport, logs });
+  await WAIT();
+  const logCalls = transport.calls.filter((c) => c.method === 'log');
+  assert.equal(logCalls.length, 2);
+  assert.deepEqual(plain(logCalls[0].args.args), ['hello', '{"a":1}']);
+  assert.deepEqual(plain(logCalls[1].args.args), ['dot']);
+  assert.equal(logs.length >= 2, true);
+});

@@ -4,7 +4,7 @@ import * as store from './store.js';
 import { reconcile, getRegistryStatus, isUserScriptsAvailable } from './registry.js';
 import { installScript, saveScriptSource, fetchSourceFromUrl } from './installer.js';
 import { checkForUpdate, applyUpdate, checkAllUpdates } from './update.js';
-import { listMenuCommands, invokeMenuCommand } from './bridge.js';
+import { listMenuCommands, invokeMenuCommand, getLogs } from './bridge.js';
 
 function decodedValues(rawValues) {
   const out = {};
@@ -89,6 +89,16 @@ async function dispatch(msg) {
     case 'invokeMenuCommand': {
       const ok = invokeMenuCommand(String(msg.scriptId), Number(msg.tabId), String(msg.id));
       return { ok, error: ok ? null : 'Comando de menu nao encontrado' };
+    }
+    case 'logs': {
+      return {
+        ok: true,
+        logs: getLogs({
+          tabId: msg.tabId != null ? Number(msg.tabId) : null,
+          scriptId: msg.scriptId != null ? String(msg.scriptId) : null,
+          limit: msg.limit,
+        }),
+      };
     }
     default:
       return { ok: false, error: `Acao desconhecida: ${action}` };

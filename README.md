@@ -9,6 +9,9 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 - **Tool calls nativas**: clique, digitar, extrair texto, screenshot e script customizado
 - **Modelos dinamicos**: lista automaticamente os modelos disponiveis em cada provider
 - **Contexto de pagina**: o agente ve automaticamente a pagina onde esta
+- **Gerenciador de userscripts**: aba Scripts na sidebar para instalar por URL/colar/drop,
+  editar, ativar/desativar, remover, ver valores GM/menus/updates; o agente tambem cria,
+  edita e depura userscripts (com confirmacao de alto risco e logs via `GM_log`)
 
 ## Instalacao
 

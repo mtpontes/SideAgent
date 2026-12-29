@@ -319,3 +319,61 @@ test('confirmAction: so dispara para execute_script, click e type com submit', a
   await run('get_page_context', '{}');
   assert.deepEqual(names, []);
 });
+
+test('confirmAction: tools de userscript mutaveis sao de alto risco; leitura nao', async () => {
+  const risk = async (toolName, args) => {
+    let step = 0;
+    let confirmed = 0;
+    const provider = {
+      id: 'fake',
+      async chat() {
+        step++;
+        if (step === 1) return toolCallResponse('c1', toolName, JSON.stringify(args));
+        return { role: 'assistant', content: 'ok' };
+      },
+    };
+    await runAgentLoop({
+      provider,
+      model: 'm',
+      history: [{ role: 'user', content: 'x' }],
+      executeTool: async () => ({ success: true }),
+      isCancelled: () => false,
+      confirmAction: async () => { confirmed++; return true; },
+    });
+    return confirmed;
+  };
+
+  assert.equal(await risk('get_scripts', {}), 0);
+  assert.equal(await risk('get_script', { id: '1' }), 0);
+  assert.equal(await risk('check_update', { id: '1' }), 0);
+  assert.equal(await risk('get_script_logs', {}), 0);
+  assert.equal(await risk('create_script', { code: '//x' }), 1);
+  assert.equal(await risk('update_script', { id: '1', code: '//x' }), 1);
+  assert.equal(await risk('delete_script', { id: '1' }), 1);
+  assert.equal(await risk('toggle_script', { id: '1', enabled: true }), 1);
+  assert.equal(await risk('apply_update', { id: '1' }), 1);
+});
+
+test('get_script usa limite maior de resultado que tools comuns', async () => {
+  const bigCode = 'x'.repeat(5000);
+  let step = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return toolCallResponse('c1', 'get_script', '{"id":"1"}');
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  const history = [{ role: 'user', content: 'x' }];
+  await runAgentLoop({
+    provider,
+    model: 'm',
+    history,
+    executeTool: async () => ({ success: true, code: bigCode }),
+    isCancelled: () => false,
+  });
+  const toolMsg = history.find((m) => m.role === 'tool');
+  assert.equal(toolMsg.content.includes('... [truncado]'), false);
+  assert.equal(toolMsg.content.length > 5000, true);
+});

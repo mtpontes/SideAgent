@@ -252,16 +252,18 @@ Componentes (nenhum implementado ainda; arquitetura detalhada em `ARCHITECTURE.m
 - Decisoes de produto fechadas: Chrome 138+ sem legado; shim Tier 1/2 + GM.*;
   @require/@resource na v1; confirmacao de alto risco; instalacao v1 por URL/colar/drop
   (interceptacao .user.js pos-v1); UI em abas Chat/Scripts.
-- Ordem sugerida de implementacao da fase 2 (cada passo validavel no Chrome):
-  1. [concluido] Manifest/permissoes + core puro (parser, matcher, version, gm-shim) + testes
-  2. [concluido] Store/registry + injecao chrome.userScripts (worlds/bridge, shim Tier 1/2, GM.*)
-  3. [concluido] UI Scripts (lista/editor/install/confirmacao) + update por alarms
-  4. [concluido] GM_xmlhttpRequest offscreen/DNR + @connect + APIs Tier 2 restantes
-  5. Proximo: tools do agente (fase 3) + ciclo "agente escreve e testa script" (tools novas
-     ja protegidas pela confirmacao de alto risco)
-- QAs residuais da Fase 2: reload/restart do navegador (reconcile onInstalled/onStartup),
+- Fase 2 etapas 1-4 concluidas (ver acima).
+- Fase 3 implementada em 2026-12-29: tools do agente (`get_scripts`, `get_script`,
+  `create_script`, `update_script`, `delete_script`, `toggle_script`, `check_update`,
+  `apply_update`, `get_script_logs`) via `src/sidebar/userscript-tools.js`; confirmacao de
+  alto risco para mutacoes (`confirmAction`); `GM_log` capturado no background e exposto
+  por `get_script_logs`; prompt do sistema atualizado; testes unitarios (61) e harness CDP
+  (install, worlds, snapshot, @require/@resource, XHR, menu, UI, toggle, logs) passando.
+- QAs residuais (manual): reload/restart do navegador (reconcile onInstalled/onStartup),
   Edge/Brave/outros Chromium, download/notificacao/clipboard reais, redirect/@connect deny,
-  update remoto e limites de worlds/scripts; prototipo/validacao manual no fim da fase 3.
+  update remoto e limites de worlds/scripts; release `release/x.x.x` apos validacao manual.
+- Proximo: validacao manual/QA, bump de versao e release; features pos-v1 (interceptacao
+  automatica `.user.js`, GM_cookie/TM tabs/audio, window.onurlchange, etc.).
 
 ## Fontes
 

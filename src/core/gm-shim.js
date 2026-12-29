@@ -698,6 +698,22 @@ const SHIM_BODY = `(() => {
     try {
       if (__G.console && typeof __G.console.log === 'function') __G.console.log(...args);
     } catch (e) {}
+    try {
+      if (__transport && typeof __transport.send === 'function') {
+        const serialized = args.map((value) => {
+          if (typeof value === 'string') return value;
+          if (value instanceof Error) return String(value.message || value);
+          try {
+            const json = JSON.stringify(value);
+            return json === undefined ? String(value) : json;
+          } catch (e) {
+            return String(value);
+          }
+        });
+        const p = __send('log', { args: serialized });
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    } catch (e) {}
   }
 
   const __api = {

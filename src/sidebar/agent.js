@@ -3,9 +3,19 @@
 import { SYSTEM_PROMPT } from '../core/tools.js';
 import { LIMITS } from '../shared/constants.js';
 
+const HIGH_RISK_TOOLS = new Set([
+  'execute_script',
+  'click',
+  'create_script',
+  'update_script',
+  'delete_script',
+  'toggle_script',
+  'apply_update',
+]);
+
 export function isHighRiskToolCall(toolCall) {
   const name = toolCall?.function?.name;
-  if (name === 'execute_script' || name === 'click') return true;
+  if (HIGH_RISK_TOOLS.has(name)) return true;
   if (name === 'type') {
     let args = toolCall.function.arguments;
     if (typeof args === 'string') {
@@ -102,8 +112,11 @@ export async function runAgentLoop({
             // ponytail: trunca resultados grandes — get_page_context em paginas
             // complexas pode ter 50k+ tokens, explodindo o contexto do modelo
             const content = JSON.stringify(result);
-            const truncated = content.length > LIMITS.MAX_TOOL_RESULT_CHARS
-              ? content.slice(0, LIMITS.MAX_TOOL_RESULT_CHARS) + '... [truncado]'
+            const limit = name === 'get_script' || name === 'get_script_logs'
+              ? LIMITS.MAX_SCRIPT_RESULT_CHARS
+              : LIMITS.MAX_TOOL_RESULT_CHARS;
+            const truncated = content.length > limit
+              ? content.slice(0, limit) + '... [truncado]'
               : content;
             history.push({
               role: 'tool',

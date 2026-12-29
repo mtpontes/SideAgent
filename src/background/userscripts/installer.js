@@ -161,6 +161,8 @@ export async function installScript({ source, url = null }) {
   const reg = await reconcile();
   return {
     id: entry.id,
+    name: entry.name,
+    version: entry.version,
     updated: Boolean(existing),
     warnings: parsed.warnings,
     registry: reg,
@@ -189,7 +191,13 @@ export async function saveScriptSource({ id, source }) {
     pendingUpdate: null,
   });
   const reg = await reconcile();
-  return { id, warnings: parsed.warnings, registry: reg };
+  return {
+    id,
+    name: parsed.meta.name || null,
+    version: parsed.meta.version || null,
+    warnings: parsed.warnings,
+    registry: reg,
+  };
 }
 
 export { fetchDependencies };

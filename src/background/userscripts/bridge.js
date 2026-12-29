@@ -7,6 +7,8 @@ import { clipboardWrite } from './offscreen.js';
 const methods = new Map();
 const menuCommands = new Map();
 const openedTabs = new Map();
+const logBuffers = new Map();
+const MAX_LOGS_PER_SCRIPT = 100;
 let internalSeq = 0;
 
 export function registerMethod(name, handler) {
@@ -87,6 +89,36 @@ function cleanupTab(tabId) {
       openedTabs.delete(key);
     }
   }
+  for (const key of Array.from(logBuffers.keys())) {
+    if (key.startsWith(`${tabId}:`)) logBuffers.delete(key);
+  }
+}
+
+function handleLog(args, ctx, record) {
+  const rawArgs = Array.isArray(args?.args) ? args.args : [];
+  const text = rawArgs
+    .map((v) => {
+      if (typeof v === 'string') return v;
+      try { return JSON.stringify(v); } catch { return String(v); }
+    })
+    .join(' ')
+    .slice(0, 2000);
+  const key = `${ctx.tabId ?? -1}:${record.id}`;
+  let list = logBuffers.get(key);
+  if (!list) {
+    list = [];
+    logBuffers.set(key, list);
+  }
+  list.push({
+    time: Date.now(),
+    scriptId: record.id,
+    scriptName: record.meta?.name || record.name || '',
+    tabId: ctx.tabId ?? -1,
+    frameId: ctx.frameId ?? 0,
+    text,
+  });
+  if (list.length > MAX_LOGS_PER_SCRIPT) list.splice(0, list.length - MAX_LOGS_PER_SCRIPT);
+  return { ok: true };
 }
 
 async function handleValuesSet(args, ctx, record) {
@@ -267,6 +299,7 @@ registerMethod('window.focus', handleWindowFocus);
 registerMethod('clipboard', handleClipboard);
 registerMethod('menu.register', handleMenuRegister);
 registerMethod('menu.unregister', handleMenuUnregister);
+registerMethod('log', handleLog);
 
 export function listMenuCommands(tabId) {
   const out = [];
@@ -294,4 +327,19 @@ export function invokeMenuCommand(scriptId, tabId, menuId) {
 
 export function getOpenedTabs() {
   return openedTabs;
+}
+
+export function getLogs({ tabId = null, scriptId = null, limit = 50 } = {}) {
+  const all = [];
+  for (const [key, list] of logBuffers.entries()) {
+    const [tabKey] = key.split(':');
+    if (tabId != null && Number(tabKey) !== Number(tabId)) continue;
+    for (const entry of list) {
+      if (scriptId && entry.scriptId !== scriptId) continue;
+      all.push({ ...entry });
+    }
+  }
+  all.sort((a, b) => a.time - b.time);
+  const max = Math.max(1, Math.min(100, Number(limit) || 50));
+  return all.slice(-max);
 }

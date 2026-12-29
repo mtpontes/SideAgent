@@ -77,7 +77,11 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
 
 Definidas em `src/core/tools.js` (formato function-calling, usado pelo Ollama) e
 traduzidas para o formato Anthropic em `src/core/anthropic.js` (usado pelo Basalt):
-`get_page_context`, `execute_script`, `click`, `type`, `extract_text`, `screenshot`.
+`get_page_context`, `execute_script`, `click`, `type`, `extract_text`, `screenshot` e as
+tools de userscripts (`get_scripts`, `get_script`, `create_script`, `update_script`,
+`delete_script`, `toggle_script`, `check_update`, `apply_update`, `get_script_logs`),
+roteadas em `src/sidebar/userscript-tools.js` para `US_CMD`; mutacoes de userscript passam
+por confirmacao de alto risco (`confirmAction` em `agent.js`/`ui.js`).
 
 ## Persistencia do chat
 

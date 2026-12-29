@@ -1,5 +1,6 @@
 // Ponte sidebar <-> pagina: injeta o content script e envia acoes.
 import { MSG, CONTENT_SCRIPT_PATH } from '../shared/constants.js';
+import { isUserscriptTool, executeUserscriptTool } from './userscript-tools.js';
 
 export async function injectContentScript(tabId) {
   // ponytail: re-injeta antes de cada chamada — se a aba recarregou, o listener
@@ -36,6 +37,10 @@ export async function captureScreenshot() {
 export async function executeToolCall(tabId, toolCall) {
   const { name, arguments: args } = toolCall.function;
   const parsedArgs = typeof args === 'string' ? JSON.parse(args) : (args || {});
+
+  if (isUserscriptTool(name)) {
+    return executeUserscriptTool(toolCall, tabId);
+  }
 
   if (name === 'screenshot') {
     const dataUrl = await captureScreenshot();

@@ -64,7 +64,7 @@ export async function applyUpdate(id) {
     pendingUpdate: null,
   });
   const reg = await reconcile();
-  return { ok: true, id, version: parsed.meta.version, registry: reg };
+  return { ok: true, id, version: parsed.meta.version, warnings: parsed.warnings, registry: reg };
 }
 
 export async function checkAllUpdates() {
