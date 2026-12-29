@@ -9,6 +9,13 @@ export const els = {
   providerSelect: document.getElementById('provider-select'),
   modelSelect: document.getElementById('model-select'),
   themeSelect: document.getElementById('theme-select'),
+  connectionIndicator: document.getElementById('connection-indicator'),
+  settingsBtn: document.getElementById('settings-btn'),
+  settingsPanel: document.getElementById('settings-panel'),
+  settingsClose: document.getElementById('settings-close'),
+  autoRefreshInput: document.getElementById('auto-refresh'),
+  statusLine: document.getElementById('status-line'),
+  typingDots: document.getElementById('typing-dots'),
   tabChat: document.getElementById('tab-chat'),
   tabScripts: document.getElementById('tab-scripts'),
   chatView: document.getElementById('chat-view'),
@@ -22,18 +29,7 @@ let activeConfirm = null;
 export function addMessage(role, content, extra) {
   const div = document.createElement('div');
   div.className = `message ${role}`;
-
-  if (role === 'user' || role === 'agent' || role === 'error') {
-    const label = document.createElement('div');
-    label.className = 'message-role';
-    label.textContent = role === 'user' ? 'Voce' : (role === 'agent' ? 'SideAgent' : 'Erro');
-    div.appendChild(label);
-  }
-
-  const body = document.createElement('div');
-  body.className = 'message-body';
-  body.textContent = content;
-  div.appendChild(body);
+  div.textContent = content;
 
   if (role === 'agent' && extra?.screenshot) {
     const img = document.createElement('img');
@@ -48,7 +44,14 @@ export function addMessage(role, content, extra) {
 }
 
 export function setStatus(text) {
-  els.status.textContent = text;
+  const clean = text || '';
+  els.status.textContent = clean;
+  if (!els.statusLine) return;
+  const hidden = !clean || clean === 'Pronto';
+  els.statusLine.hidden = hidden;
+  const typing = /^(Pensando|Parando|Carregando)/i.test(clean);
+  els.statusLine.classList.toggle('is-typing', typing);
+  if (els.typingDots) els.typingDots.hidden = !typing;
 }
 
 export function setProcessing(val) {

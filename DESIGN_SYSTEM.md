@@ -97,6 +97,13 @@ Contraste conferido (texto/fundo, texto/surface, texto/raised >= 4.5:1; accent/o
 - Feedback: `.banner` (`.error`), `.preview-box` (`.error`), `.muted`, `.badge`
   (`.badge-muted`), `.switch-input`/`.switch-label`.
 - Navegacao: `.tabs` / `.tab` (`.active`, segmentadas), `.menu-list` / `.menu-row`.
+- Header/settings: `.brand-row`, `.brand`, `.header-actions`, `.header-controls`,
+  `.connection-dot` (`.is-online`/`.is-offline`), `.settings-panel`/`.settings-row`
+  (aberto pelo icone de engrenagem ao lado do refresh; tema + toggle de contexto
+  automatico `ui:autoRefreshContext`).
+- Chat/status: sem rotulos de remetente nas mensagens; `.status-line` + `.typing-dots`
+  acima do composer (oculto quando `Pronto`; animado em `Pensando/Parando/Carregando`);
+  indicador de pagina no header atualiza via `chrome.tabs.onActivated/onUpdated`.
 - Modal: `.modal-overlay` (`.hidden`), `.modal-box`, `.modal-title`, `.modal-message`,
   `.modal-actions`; construido em `src/sidebar/ui.js` (`confirmDialog`/`cancelConfirm`).
 - Icones: `src/sidebar/icons.js` (`icon(name)`) gera SVG inline minimalista (16px,
