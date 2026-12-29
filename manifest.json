@@ -12,6 +12,7 @@
     "storage",
     "userScripts",
     "unlimitedStorage",
+    "webNavigation",
     "alarms",
     "downloads",
     "notifications",

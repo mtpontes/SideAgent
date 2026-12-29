@@ -95,6 +95,20 @@ export async function setValue(scriptId, key, raw) {
   return res;
 }
 
+export function broadcastUrlChange(tabId, frameId, data) {
+  const msg = { type: 'urlchange', data };
+  for (const set of scriptPorts.values()) {
+    for (const entry of set) {
+      if (entry.tabId === tabId && entry.frameId === (frameId ?? 0)) safePost(entry.port, msg);
+    }
+  }
+  for (const entry of companionPorts.values()) {
+    if (entry.tabId === tabId && entry.frameId === (frameId ?? 0)) {
+      safePost(entry.port, { broadcast: msg });
+    }
+  }
+}
+
 export function sendCallback(scriptId, id, event, data, opts = {}) {
   const msg = { type: 'callback', id, event, data };
   const match = (entry) => (

@@ -7,6 +7,8 @@
   const REQ_PREFIX = 'data-sa-req-';
   const RES_PREFIX = 'data-sa-res-';
   const PUSH_PREFIX = 'data-sa-push-';
+  const REG_PREFIX = 'data-sa-reg-';
+  const seenScripts = new Set();
   let port = null;
   let seq = 0;
 
@@ -23,8 +25,17 @@
       return null;
     }
     port.onMessage.addListener((msg) => {
-      if (!msg || !msg.scriptId) return;
+      if (!msg) return;
       try {
+        if (msg.broadcast) {
+          for (const sid of seenScripts) {
+            const attr = `${PUSH_PREFIX}${sid}-${++seq}`;
+            root().setAttribute(attr, JSON.stringify(msg.broadcast));
+          }
+          window.dispatchEvent(new Event('sideagent-push'));
+          return;
+        }
+        if (!msg.scriptId) return;
         const sid = String(msg.scriptId).replace(/[^a-zA-Z0-9_-]/g, '_');
         const attr = `${PUSH_PREFIX}${sid}-${++seq}`;
         root().setAttribute(attr, JSON.stringify(msg.message));
@@ -39,6 +50,7 @@
     let req;
     try { req = JSON.parse(raw); } catch (e) { return; }
     const sid = String(req.scriptId || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+    if (sid) seenScripts.add(sid);
     const resAttr = `${RES_PREFIX}${sid}-${req.reqId}`;
     chrome.runtime.sendMessage({
       type: 'sideagent:request',
@@ -66,6 +78,18 @@
     );
   }
 
+  function scanRegistrations() {
+    const el = root();
+    if (!el) return;
+    for (const attr of Array.from(el.attributes)) {
+      if (!attr.name.startsWith(REG_PREFIX)) continue;
+      const sid = attr.name.slice(REG_PREFIX.length);
+      if (sid) seenScripts.add(sid);
+      el.removeAttribute(attr.name);
+    }
+  }
+
+  window.addEventListener('sideagent-register', scanRegistrations);
   window.addEventListener('sideagent-request', () => {
     const el = root();
     if (!el) return;
@@ -78,4 +102,5 @@
   });
 
   ensurePort();
+  scanRegistrations();
 })();

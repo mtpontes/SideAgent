@@ -19,11 +19,13 @@ async function dispatch(msg) {
   switch (action) {
     case 'list': {
       const scripts = await store.listSummaries();
+      const data = await chrome.storage.local.get('us:autoIntercept');
       return {
         ok: true,
         scripts,
         available: isUserScriptsAvailable(),
         registry: getRegistryStatus(),
+        autoIntercept: data['us:autoIntercept'] !== false,
       };
     }
     case 'get': {
@@ -99,6 +101,15 @@ async function dispatch(msg) {
           limit: msg.limit,
         }),
       };
+    }
+    case 'getAutoIntercept': {
+      const data = await chrome.storage.local.get('us:autoIntercept');
+      return { ok: true, enabled: data['us:autoIntercept'] !== false };
+    }
+    case 'setAutoIntercept': {
+      const enabled = Boolean(msg.enabled);
+      await chrome.storage.local.set({ 'us:autoIntercept': enabled });
+      return { ok: true, enabled };
     }
     default:
       return { ok: false, error: `Acao desconhecida: ${action}` };

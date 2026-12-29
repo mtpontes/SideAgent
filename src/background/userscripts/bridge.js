@@ -63,6 +63,12 @@ function authorize(record, method) {
     case 'window.focus':
       if (!grants.windowFocus) throw new Error('window.focus nao concedido');
       break;
+    case 'audio.setMute':
+    case 'audio.getState':
+    case 'audio.addListener':
+    case 'audio.removeListener':
+      if (!grants.audio) throw new Error('GM_audio nao concedido');
+      break;
     default:
       break;
   }

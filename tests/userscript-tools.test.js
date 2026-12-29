@@ -70,10 +70,10 @@ test('toolCallToUsCommand valida parametros obrigatorios', () => {
 test('normalizeUserscriptToolResult formata respostas para o agente', () => {
   assert.deepEqual(normalizeUserscriptToolResult('get_scripts', {
     ok: true,
-    scripts: [{ id: '1', name: 'A', namespace: 'ns', version: '1', enabled: true, pendingUpdate: { version: '2', sourceChanged: true } }],
+    scripts: [{ id: '1', name: 'A', namespace: 'ns', version: '1', matches: ['*://*/*'], enabled: true, pendingUpdate: { version: '2', sourceChanged: true } }],
   }), {
     success: true,
-    scripts: [{ id: '1', name: 'A', namespace: 'ns', version: '1', enabled: true, pendingUpdate: { version: '2', sourceChanged: true } }],
+    scripts: [{ id: '1', name: 'A', namespace: 'ns', version: '1', matches: ['*://*/*'], enabled: true, pendingUpdate: { version: '2', sourceChanged: true } }],
   });
 
   assert.equal(normalizeUserscriptToolResult('get_script', {
@@ -116,4 +116,15 @@ test('normalizeUserscriptToolResult formata respostas para o agente', () => {
   assert.deepEqual(normalizeUserscriptToolResult('get_scripts', null), {
     success: false, error: 'Sem resposta do background',
   });
+});
+
+test('isUserJsUrl reconhece URLs http(s) .user.js', async () => {
+  const { isUserJsUrl } = await import('../src/background/userscripts/install-intercept.js');
+  assert.equal(isUserJsUrl('https://greasyfork.org/scripts/1/code/foo.user.js'), true);
+  assert.equal(isUserJsUrl('https://greasyfork.org/scripts/1/foo.user.js?version=2'), true);
+  assert.equal(isUserJsUrl('https://example.com/foo.js'), false);
+  assert.equal(isUserJsUrl('https://example.com/foo.user.js.txt'), false);
+  assert.equal(isUserJsUrl('chrome-extension://abc/foo.user.js'), false);
+  assert.equal(isUserJsUrl('file:///tmp/foo.user.js'), false);
+  assert.equal(isUserJsUrl('not-a-url'), false);
 });

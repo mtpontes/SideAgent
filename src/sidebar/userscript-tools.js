@@ -79,6 +79,7 @@ export function normalizeUserscriptToolResult(toolName, res) {
           name: s.name,
           namespace: s.namespace,
           version: s.version,
+          matches: s.matches || [],
           enabled: s.enabled !== false,
           pendingUpdate: s.pendingUpdate
             ? { version: s.pendingUpdate.version, sourceChanged: Boolean(s.pendingUpdate.sourceChanged) }

@@ -79,7 +79,11 @@ export function resolveGrants(grants = []) {
   const canonical = new Set();
   const unsupported = [];
   for (const grant of list) {
-    if (grant === 'none' || grant === 'unsafeWindow' || grant === 'window.close' || grant === 'window.focus') continue;
+    if (
+      grant === 'none' || grant === 'unsafeWindow' || grant === 'window.close'
+      || grant === 'window.focus' || grant === 'window.onurlchange'
+      || grant === 'GM_audio' || grant === 'GM.audio'
+    ) continue;
     const canon = GRANT_NAME_MAP.get(grant);
     if (canon && canon !== 'GM_info') canonical.add(canon);
     else if (!canon) unsupported.push(grant);
@@ -92,6 +96,7 @@ export function resolveGrants(grants = []) {
   for (const [dot, canon] of DOT_ALIASES) {
     if (grantedCanons.has(canon)) dotMap[dot] = canon;
   }
+  const audio = !none && (list.includes('GM_audio') || list.includes('GM.audio'));
   return {
     none,
     apis,
@@ -99,6 +104,8 @@ export function resolveGrants(grants = []) {
     unsafeWindow: !none && list.includes('unsafeWindow'),
     windowClose: !none && list.includes('window.close'),
     windowFocus: !none && list.includes('window.focus'),
+    windowOnUrlChange: !none && list.includes('window.onurlchange'),
+    audio,
     unsupported,
   };
 }
@@ -175,6 +182,8 @@ function buildGmInfo(meta, options, grants, world) {
 const SHIM_BODY = `(() => {
   const __G = typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this);
   const __CFG = __CFG_JSON__;
+  const __ONURLCHANGE = __ON_URLCHANGE__;
+  const __AUDIO = __AUDIO_ENABLED__;
   let __transport = __G.__sideagentTransport || null;
   if (!__transport && typeof __G.__sideagentTransportFactory === 'function') {
     try {
@@ -337,7 +346,36 @@ const SHIM_BODY = `(() => {
       if (entry && typeof entry.onEvent === 'function') {
         try { entry.onEvent(msg.event, msg.data); } catch (e) { try { console.error(e); } catch (_) {} }
       }
+      return;
     }
+    if (msg.type === 'urlchange') {
+      if (!__ONURLCHANGE) return;
+      const info = msg.data && typeof msg.data === 'object' ? msg.data : {};
+      try {
+        const wnd = __G.window || __G;
+        const hasCustom = typeof __G.CustomEvent === 'function';
+        let ev;
+        if (hasCustom) {
+          ev = new __G.CustomEvent('urlchange', { detail: info });
+          try { Object.defineProperty(ev, 'oldURL', { value: info.oldURL }); } catch (e) {}
+          try { Object.defineProperty(ev, 'newURL', { value: info.newURL }); } catch (e) {}
+          if (typeof wnd.dispatchEvent === 'function') wnd.dispatchEvent(ev);
+        } else {
+          ev = { type: 'urlchange', detail: info, oldURL: info.oldURL, newURL: info.newURL };
+        }
+        if (typeof wnd.onurlchange === 'function') {
+          try { wnd.onurlchange(ev); } catch (e) {}
+        }
+      } catch (e) {}
+      return;
+    }
+  }
+
+  if (__ONURLCHANGE) {
+    try {
+      const wnd = __G.window || __G;
+      if (wnd && typeof wnd === 'object') wnd.onurlchange = null;
+    } catch (e) {}
   }
 
   try {
@@ -790,11 +828,111 @@ const SHIM_BODY = `(() => {
     } catch (e) {}
   }
 
+  const __audioListeners = new Map();
+  let __audioSeq = 0;
+
+  function __audioSetMute(details, callback) {
+    const p = __send('audio.setMute', { details: details || {} });
+    if (typeof callback === 'function') {
+      p.then(() => callback(undefined), (err) => callback(String(err && err.message || err)));
+    } else {
+      p.catch(() => {});
+    }
+  }
+
+  function __audioSetMutePromise(details) {
+    return __send('audio.setMute', { details: details || {} }).then(() => undefined);
+  }
+
+  function __audioGetState(callback) {
+    const p = __send('audio.getState', {});
+    if (typeof callback === 'function') {
+      p.then((info) => callback(info), () => callback(undefined));
+    } else {
+      p.catch(() => {});
+    }
+  }
+
+  function __audioGetStatePromise() {
+    return __send('audio.getState', {});
+  }
+
+  function __audioAdd(listener, callback, promiseStyle) {
+    if (typeof listener !== 'function') {
+      const err = new Error('GM_audio.addStateChangeListener requer funcao');
+      if (typeof callback === 'function') callback(String(err.message));
+      if (promiseStyle) return Promise.reject(err);
+      return undefined;
+    }
+    const id = 'au' + (++__audioSeq);
+    __audioListeners.set(listener, id);
+    __callbacks.set(id, {
+      onEvent(event, data) {
+        if (event !== 'audio') return;
+        try { listener(data); } catch (e) { try { console.error(e); } catch (_) {} }
+      },
+    });
+    const cleanupOnError = () => {
+      __audioListeners.delete(listener);
+      __callbacks.delete(id);
+    };
+    const p = __send('audio.addListener', { id });
+    if (typeof callback === 'function') {
+      p.then(() => callback(undefined), (err) => {
+        cleanupOnError();
+        callback(String(err && err.message || err));
+      });
+      return undefined;
+    }
+    if (promiseStyle) {
+      return p.then(() => undefined, (err) => {
+        cleanupOnError();
+        throw err;
+      });
+    }
+    p.catch(cleanupOnError);
+    return undefined;
+  }
+
+  function __audioRemove(listener, callback, promiseStyle) {
+    const id = __audioListeners.get(listener);
+    if (id != null) {
+      __audioListeners.delete(listener);
+      __callbacks.delete(id);
+    }
+    const p = __send('audio.removeListener', { id: id ?? null });
+    if (typeof callback === 'function') {
+      p.then(() => callback(undefined), (err) => callback(String(err && err.message || err)));
+      return undefined;
+    }
+    if (promiseStyle) return p.then(() => undefined);
+    p.catch(() => {});
+    return undefined;
+  }
+
+  const __audioCallbackApi = {
+    setMute(details, callback) { __audioSetMute(details, callback); },
+    getState(callback) { __audioGetState(callback); },
+    addStateChangeListener(listener, callback) { return __audioAdd(listener, callback, false); },
+    removeStateChangeListener(listener, callback) { return __audioRemove(listener, callback, false); },
+  };
+
+  const __audioPromiseApi = {
+    setMute(details) { return __audioSetMutePromise(details); },
+    getState() { return __audioGetStatePromise(); },
+    addStateChangeListener(listener) { return __audioAdd(listener, null, true); },
+    removeStateChangeListener(listener) { return __audioRemove(listener, null, true); },
+  };
+
+  if (__AUDIO) __GM.audio = __audioPromiseApi;
+
   return {
     GM: __GM,
     GM_info: __CFG.gmInfo,
     api: __apiOut,
     unsafeWindow: __G,
+    audio: __audioCallbackApi,
+    audioPromise: __audioPromiseApi,
   };
 })()`;
 
@@ -824,6 +962,8 @@ export function generateShim(options = {}) {
     .replace('__DOT_MAP_JSON__', safeJson(grants.dotMap))
     .replace('__WINDOW_CLOSE__', String(Boolean(grants.windowClose)))
     .replace('__WINDOW_FOCUS__', String(Boolean(grants.windowFocus)))
+    .replace('__ON_URLCHANGE__', String(Boolean(grants.windowOnUrlChange)))
+    .replace('__AUDIO_ENABLED__', String(Boolean(grants.audio)))
     .replace('__CFG_JSON__', safeJson(config));
   return body;
 }
@@ -862,6 +1002,9 @@ export function buildScriptBundle(options = {}) {
   const unsafeLine = grants.unsafeWindow
     ? '  const unsafeWindow = __sideagentShim.unsafeWindow;'
     : '';
+  const audioLine = grants.audio
+    ? '  const GM_audio = __sideagentShim.audio;'
+    : '';
   const matchLine = options.matchCheck
     ? `  if (!globalThis.__sideagentMatchTest || !globalThis.__sideagentMatchTest(location.href, ${safeJson(options.matchCheck)})) return;\n`
     : '';
@@ -872,6 +1015,7 @@ export function buildScriptBundle(options = {}) {
   const GM_info = __sideagentShim.GM_info;
 ${aliasLines}
 ${unsafeLine}
+${audioLine}
 ${matchLine}${body}
 }).call(typeof globalThis !== 'undefined' ? globalThis : this);
 `;

@@ -253,6 +253,17 @@ content/execute_script
 Decisoes fechadas a partir do review do discovery e do spike real no Chrome 159
 (`.artifacts/spike-results.md` e `.artifacts/discovery-closure.md`, nao versionados).
 
+Extensoes pos-v1 implementadas em 2026-12-29: `window.onurlchange` (evento `urlchange`
+via `chrome.webNavigation.onHistoryStateUpdated`/`onReferenceFragmentUpdated`, `window.onurlchange = null`
+quando concedido, info `{oldURL,newURL}` tambem em `event.oldURL/newURL` e `detail`);
+`GM_audio`/`GM.audio` (setMute/getState/addStateChangeListener/removeStateChangeListener
+via `chrome.tabs` + `tabs.onUpdated`, estado `{isMuted, muteReason?, isAudible}`); e
+interceptacao automatica de `.user.js` (`webNavigation.onBeforeNavigate` redireciona para
+`src/install/install.html?url=...`, com toggle "Interceptar .user.js" na aba Scripts;
+coexiste com Tampermonkey mas ambos podem tentar interceptar a mesma navegacao). Restam
+fora do escopo documentado: `GM_cookie`, `GM_getTab`/`GM_saveTab`/`GM_getTabs`,
+`GM_webRequest`, `GM_mcp`, menu nativo de contexto.
+
 Fase 3 (implementada em 2026-12-29): o agente ganhou as tools `get_scripts`, `get_script`,
 `create_script`, `update_script`, `delete_script`, `toggle_script`, `check_update`,
 `apply_update` e `get_script_logs` em `src/core/tools.js`, roteadas por
@@ -487,8 +498,9 @@ globalThis.__sideagentTransport = {
 | `GM_info`, `GM.info` | sim | sempre disponivel; `scriptHandler:'SideAgent'`, `version` (extensao), `scriptMetaStr`, `scriptWillUpdate`, `isIncognito`, `downloadMode`, `sandboxMode`, `script` (name, namespace, version, description, author, grant, matches, includes, excludes, connects, resources, run-at, options...). |
 | `GM_log` | sim | `console.log` no contexto do script (com dados do script). |
 | `window.close`, `window.focus` | sim se grant | grant obrigatorio; background tabs.remove / tabs.update(focus). |
-| `window.onurlchange` | nao (pos-v1) | evento SPA; documentar limitacao. |
-| `GM_cookie`, `GM_getTab`/`GM_saveTab`/`GM_getTabs`, `GM_audio`, `GM_webRequest`, `GM_mcp` | nao (pos-v1) | fora do escopo escolhido; `GM_fetch` nao existe oficialmente. |
+| `window.onurlchange` | sim | `@grant window.onurlchange`; `window.onurlchange = null` (feature detection) + evento `urlchange` com `{oldURL, newURL}` via webNavigation; suporta MAIN e USER_SCRIPT. |
+| `GM_audio` / `GM.audio` | sim | `GM_audio` callback e `GM.audio` Promise (`setMute`, `getState`, `addStateChangeListener`, `removeStateChangeListener`); usa `chrome.tabs` (mutedInfo/audible) e `tabs.onUpdated`. |
+| `GM_cookie`, `GM_getTab`/`GM_saveTab`/`GM_getTabs`, `GM_webRequest`, `GM_mcp` | nao (documentado) | fora do escopo escolhido; `GM_fetch` nao existe oficialmente. |
 
 - Exposicao respeita `@grant`: sem `@grant` = lista vazia (so `GM_info`); `@grant none`
   = MAIN sem APIs GM alem de `GM_info`; `@grant unsafeWindow`, `GM_*`, `GM.*`,
@@ -498,11 +510,11 @@ globalThis.__sideagentTransport = {
 ### Manifest e permissoes (aplicar no inicio da implementacao)
 
 - `minimum_chrome_version: "138"`.
-- Adicionar `permissions`: `unlimitedStorage`, `alarms`, `downloads`, `notifications`,
-  `offscreen`, `declarativeNetRequestWithHostAccess`, `clipboardWrite`.
+- Adicionar `permissions`: `unlimitedStorage`, `webNavigation`, `alarms`, `downloads`,
+  `notifications`, `offscreen`, `declarativeNetRequestWithHostAccess`, `clipboardWrite`.
 - Manter: `activeTab`, `scripting`, `tabs`, `sidePanel`, `storage`, `userScripts`.
 - `host_permissions`: `<all_urls>` + Ollama/Basalt (existentes).
-- Nao adicionar na v1: `cookies`, `webNavigation`, `contextMenus`, `webRequest`.
+- Nao adicionar: `cookies`, `contextMenus`, `webRequest`.
 - Onboarding: checar `chrome.userScripts` via try/catch em `getScripts()`; se
   indisponivel, mostrar instrucao do toggle "Allow User Scripts" na pagina de detalhes
   da extensao (Chrome/Chromium 138+).
@@ -532,14 +544,21 @@ globalThis.__sideagentTransport = {
   (se igual ao `downloadURL` e a resposta ja for o script completo, usar direto), parse
   `@version`, comparar; se maior, baixar `downloadURL`/fallback, re-baixar deps, confirmar
   se a origem mudou e reinstalar preservando `values`.
-- Interceptacao automatica de `.user.js` (e permissao `webNavigation` associada) fica
-  para depois da v1.
+- Interceptacao automatica de `.user.js` implementada em
+  `src/background/userscripts/install-intercept.js` + pagina `src/install/install.html/js/css`:
+  `webNavigation.onBeforeNavigate` (frame principal, http/https, pathname `*.user.js`)
+  redireciona a aba para a pagina interna de confirmacao/instalacao. Toggle
+  "Interceptar .user.js" na aba Scripts (`US_CMD getAutoIntercept/setAutoIntercept`,
+  chave `us:autoIntercept`, default ligado). Coexistencia: Chrome nao coordena dois
+  gerenciadores; Tampermonkey e SideAgent podem ambos interceptar a mesma navegacao
+  (corrida/duas telas) e executar scripts independentes - desligue a interceptacao em um
+  deles se quiser comportamento deterministico.
 
 ### Itens fora da v1 / QAs residuais
 
-- Pos-v1: interceptacao automatica `.user.js`, `GM_cookie`, `GM_getTab`/`GM_saveTab`/
-  `GM_getTabs`, `GM_audio`, `GM_webRequest`, `window.onurlchange`, `@run-at
-  context-menu`, context menu nativo para comandos de menu.
+- Documentados fora do escopo: `GM_cookie`, `GM_getTab`/`GM_saveTab`/`GM_getTabs`,
+  `GM_webRequest`, `GM_mcp`, `@run-at context-menu`, context menu nativo para comandos de
+  menu.
 - QA manual/integracao na implementacao: reload da extensao e restart do navegador,
   Edge/Brave/outros Chromium, reativar toggle ON e comportamento de scripts registrados,
   limites/pratica de muitos `worldId`s/scripts, prototipo XHR offscreen+DNR+keepAlive,

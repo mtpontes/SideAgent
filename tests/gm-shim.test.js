@@ -484,3 +484,79 @@ test('GM_log envia log ao transporte alem do console', async () => {
   assert.deepEqual(plain(logCalls[1].args.args), ['dot']);
   assert.equal(logs.length >= 2, true);
 });
+
+test('GM_audio: GM_audio callback + GM.audio Promise + listener de estado', async () => {
+  const transport = makeTransport((req) => {
+    if (req.method === 'audio.getState') return Promise.resolve({ isMuted: true, isAudible: false, muteReason: 'extension' });
+    return Promise.resolve({ ok: true });
+  });
+  const bundle = buildScriptBundle({
+    meta: { name: 'Audio', grants: ['GM_audio'] },
+    scriptId: 'sidA',
+    token: 'tokA',
+    userCode: `
+      globalThis.__audioTypes = [typeof GM_audio, typeof GM.audio];
+      GM_audio.getState((state) => { globalThis.__audioCb = state; });
+      globalThis.__audioP = GM.audio.getState().then((state) => { globalThis.__audioPs = state; });
+      globalThis.__audioEvents = [];
+      globalThis.__audioListener = (ev) => { globalThis.__audioEvents.push(ev); };
+      GM_audio.addStateChangeListener(globalThis.__audioListener);
+      globalThis.__audioApi = {
+        remove: (l) => GM_audio.removeStateChangeListener(l),
+        setMute: (d) => GM.audio.setMute(d),
+      };
+    `,
+  });
+  const { sandbox, transport: t } = runBundle(bundle, { transport });
+  await sandbox.__audioP;
+  await WAIT();
+  assert.deepEqual(plain(sandbox.__audioTypes), ['object', 'object']);
+  assert.deepEqual(plain(sandbox.__audioCb), { isMuted: true, isAudible: false, muteReason: 'extension' });
+  assert.deepEqual(plain(sandbox.__audioPs), { isMuted: true, isAudible: false, muteReason: 'extension' });
+  const calls = t.calls.map((c) => c.method);
+  assert.equal(calls.includes('audio.getState'), true);
+  assert.equal(calls.includes('audio.addListener'), true);
+  const addCall = t.calls.find((c) => c.method === 'audio.addListener');
+  t.emit({ type: 'callback', id: addCall.args.id, event: 'audio', data: { muted: 'user', audible: true } });
+  assert.deepEqual(plain(sandbox.__audioEvents), [{ muted: 'user', audible: true }]);
+  await sandbox.__audioApi.remove(sandbox.__audioListener);
+  await sandbox.__audioApi.setMute({ isMuted: false });
+  assert.equal(t.calls.some((c) => c.method === 'audio.removeListener'), true);
+  const setCall = t.calls.find((c) => c.method === 'audio.setMute');
+  assert.deepEqual(plain(setCall.args.details), { isMuted: false });
+});
+
+test('window.onurlchange: exposicao null e evento urlchange', () => {
+  const transport = makeTransport();
+  const bundle = buildScriptBundle({
+    meta: { name: 'Url', grants: ['window.onurlchange'] },
+    scriptId: 'sidU',
+    token: 'tokU',
+    userCode: `
+      globalThis.__urlSupported = window.onurlchange === null;
+      globalThis.__urlEvents = [];
+      window.onurlchange = (info) => {
+        globalThis.__urlEvents.push({ oldURL: info.oldURL, newURL: info.newURL, detail: info.detail });
+      };
+    `,
+  });
+  const { sandbox, transport: t } = runBundle(bundle, { transport });
+  assert.equal(sandbox.__urlSupported, true);
+  t.emit({ type: 'urlchange', data: { oldURL: 'https://a.test/1', newURL: 'https://a.test/2' } });
+  assert.deepEqual(plain(sandbox.__urlEvents), [{
+    oldURL: 'https://a.test/1',
+    newURL: 'https://a.test/2',
+    detail: { oldURL: 'https://a.test/1', newURL: 'https://a.test/2' },
+  }]);
+
+  const noGrant = buildScriptBundle({
+    meta: { name: 'NoUrl', grants: [] },
+    scriptId: 'sidU2',
+    token: 'tokU2',
+    userCode: 'globalThis.__urlSupported = window.onurlchange === null; globalThis.__urlEvents = []; window.onurlchange = () => { globalThis.__urlEvents.push(1); };',
+  });
+  const run = runBundle(noGrant);
+  assert.equal(run.sandbox.__urlSupported, false);
+  run.transport.emit({ type: 'urlchange', data: { oldURL: 'a', newURL: 'b' } });
+  assert.deepEqual(plain(run.sandbox.__urlEvents), []);
+});

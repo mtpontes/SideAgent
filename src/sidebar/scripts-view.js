@@ -1,4 +1,4 @@
-// Aba Scripts: lista/instalacao/editor/valores/menus e confirmacoes de alto risco.
+// Aba Scripts: lista/instalacao/editor/menus e confirmacoes de alto risco.
 import { parseUserscriptMeta } from '../core/userscript-meta.js';
 import { validateMatch } from '../core/userscript-match.js';
 import { chooseWorld, mapRunAt } from '../core/userscript-config.js';
@@ -10,13 +10,13 @@ const state = {
   scripts: [],
   available: true,
   registry: null,
+  autoIntercept: true,
   banner: '',
   bannerError: false,
   selected: null,
   editSource: '',
   installSource: '',
   installUrl: null,
-  values: null,
   menuCommands: [],
   tabId: null,
 };
@@ -26,6 +26,7 @@ let toolbar;
 let bannerEl;
 let contentEl;
 let menuEl;
+let autoInterceptInput;
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -98,6 +99,8 @@ async function loadScripts() {
   state.scripts = res.scripts || [];
   state.available = res.available !== false;
   state.registry = res.registry || null;
+  state.autoIntercept = res.autoIntercept !== false;
+  if (autoInterceptInput) autoInterceptInput.checked = state.autoIntercept;
 }
 
 async function loadMenuCommands() {
@@ -139,8 +142,6 @@ function render() {
     renderEditor();
   } else if (state.mode === 'install') {
     renderInstall();
-  } else if (state.mode === 'values') {
-    renderValues();
   }
 }
 
@@ -205,7 +206,6 @@ function renderList() {
     });
     const actions = el('div', { class: 'script-actions' },
       el('button', { class: 'btn-small', text: 'Editar', onclick: () => openEditor(s.id) }),
-      el('button', { class: 'btn-small', text: 'Valores', onclick: () => openValues(s.id) }),
       el('button', {
         class: 'btn-small',
         text: 'Remover',
@@ -317,6 +317,30 @@ function renderEditor() {
     }
     render();
   };
+  const valuesBox = el('pre', {
+    class: 'preview-box',
+    text: JSON.stringify(record.values || {}, null, 2),
+  });
+  const clearValues = el('button', {
+    class: 'btn-secondary',
+    text: 'Limpar valores GM',
+    onclick: async () => {
+      const ok = await confirmDialog({
+        title: 'Limpar valores GM',
+        message: `Apagar todos os valores GM de "${record.meta?.name || record.id}"?`,
+        confirmText: 'Limpar',
+      });
+      if (!ok) return;
+      try {
+        await usCmd('clearValues', { id: record.id });
+        state.selected = { ...record, values: {} };
+        setBanner('Valores apagados.');
+      } catch (e) {
+        setBanner(String(e.message || e), true);
+      }
+      render();
+    },
+  });
   contentEl.append(
     el('div', { class: 'scripts-toolbar' },
       el('button', { class: 'btn-secondary', text: 'Voltar', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }),
@@ -328,6 +352,9 @@ function renderEditor() {
     editor,
     el('div', { class: 'field-label', text: 'Pre-visualizacao' }),
     previewBox,
+    el('div', { class: 'field-label', text: 'Valores GM (storage do script)' }),
+    clearValues,
+    valuesBox,
   );
 }
 
@@ -438,52 +465,6 @@ function renderInstall() {
   );
 }
 
-async function openValues(id) {
-  try {
-    const res = await usCmd('getValues', { id });
-    state.selected = state.scripts.find((s) => s.id === id) || { id, name: id };
-    state.values = res.values || {};
-    state.mode = 'values';
-    setBanner('');
-  } catch (e) {
-    setBanner(String(e.message || e), true);
-  }
-  render();
-}
-
-function renderValues() {
-  const record = state.selected || {};
-  const pre = el('pre', { class: 'preview-box', text: JSON.stringify(state.values || {}, null, 2) });
-  contentEl.append(
-    el('div', { class: 'scripts-toolbar' },
-      el('button', { class: 'btn-secondary', text: 'Voltar', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }),
-      el('button', {
-        class: 'btn-secondary',
-        text: 'Limpar valores',
-        onclick: async () => {
-          const ok = await confirmDialog({
-            title: 'Limpar valores GM',
-            message: `Apagar todos os valores GM de "${record.name || record.id}"?`,
-            confirmText: 'Limpar',
-          });
-          if (!ok) return;
-          try {
-            await usCmd('clearValues', { id: record.id });
-            const res = await usCmd('getValues', { id: record.id });
-            state.values = res.values || {};
-            setBanner('Valores apagados.');
-          } catch (e) {
-            setBanner(String(e.message || e), true);
-          }
-          render();
-        },
-      }),
-    ),
-    el('div', { class: 'script-name', text: `Valores GM: ${record.name || record.id}` }),
-    pre,
-  );
-}
-
 export function initScriptsView() {
   root = els.scriptsRoot;
   if (!root) return;
@@ -519,6 +500,24 @@ export function initScriptsView() {
       },
     }),
   );
+  autoInterceptInput = el('input', {
+    type: 'checkbox',
+    checked: state.autoIntercept,
+    onchange: async (e) => {
+      const want = e.target.checked;
+      try {
+        const res = await usCmd('setAutoIntercept', { enabled: want });
+        state.autoIntercept = res.enabled !== false;
+        setBanner(state.autoIntercept ? 'Interceptacao de .user.js ativada.' : 'Interceptacao de .user.js desativada.');
+      } catch (err) {
+        state.autoIntercept = !want;
+        e.target.checked = state.autoIntercept;
+        setBanner(String(err.message || err), true);
+      }
+      render();
+    },
+  });
+  toolbar.append(el('label', { class: 'muted' }, autoInterceptInput, ' Interceptar .user.js'));
   bannerEl = el('div', {});
   menuEl = el('div', {});
   contentEl = el('div', {});

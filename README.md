@@ -11,7 +11,9 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 - **Contexto de pagina**: o agente ve automaticamente a pagina onde esta
 - **Gerenciador de userscripts**: aba Scripts na sidebar para instalar por URL/colar/drop,
   editar, ativar/desativar, remover, ver valores GM/menus/updates; o agente tambem cria,
-  edita e depura userscripts (com confirmacao de alto risco e logs via `GM_log`)
+  edita e depura userscripts (com confirmacao de alto risco e logs via `GM_log`);
+  interceptacao automatica de `.user.js` (pagina de instalacao propria, com toggle na aba
+  Scripts) e suporte a `GM_audio`/`window.onurlchange`
 
 ## Instalacao
 
@@ -110,6 +112,11 @@ estao em `ARCHITECTURE.md`.
 - `sidePanel` - abrir a sidebar ao clicar no icone da extensao
 - `storage` - persistir o historico do chat em `chrome.storage.local`
 - `userScripts` - executar codigo isento do CSP da pagina (ver "Desafios" abaixo)
+- `unlimitedStorage` - storage de scripts/valores GM sem limite de 10 MB
+- `webNavigation` - `window.onurlchange` (SPA) e interceptacao automatica de `.user.js`
+- `alarms`, `downloads`, `notifications`, `offscreen`,
+  `declarativeNetRequestWithHostAccess`, `clipboardWrite` - update periodico, APIs GM de
+  download/notificacao/clipboard e XHR de userscripts
 - `host_permissions`: `<all_urls>` para manipular qualquer site, mais
   `http://localhost:11434/*` (Ollama) e `http://127.0.0.1:8090/*` (Basalt) para as chamadas de API
 

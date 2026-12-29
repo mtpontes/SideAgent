@@ -8,6 +8,9 @@ import { initUpdateAlarm } from './userscripts/update.js';
 import './userscripts/xhr.js';
 import './userscripts/downloads.js';
 import './userscripts/notifications.js';
+import './userscripts/audio.js';
+import './userscripts/urlchange.js';
+import './userscripts/install-intercept.js';
 
 const WORLD_CSP = "script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src * 'unsafe-inline' data: blob:";
 

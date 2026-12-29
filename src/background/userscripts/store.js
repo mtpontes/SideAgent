@@ -45,6 +45,7 @@ function defaultEntry(id, record, existing, now) {
     name: record.meta?.name ?? existing?.name ?? '',
     namespace: record.meta?.namespace ?? existing?.namespace ?? '',
     version: record.meta?.version ?? existing?.version ?? '',
+    matches: Array.isArray(record.meta?.matches) ? record.meta.matches : (existing?.matches ?? []),
     lastInstallURL: record.lastInstallURL !== undefined
       ? record.lastInstallURL
       : (existing?.lastInstallURL ?? null),
@@ -58,7 +59,19 @@ function defaultEntry(id, record, existing, now) {
 
 export async function listSummaries() {
   const reg = await readRegistry();
-  return reg.order.map((id) => ({ ...reg.entries[id] }));
+  const ids = reg.order;
+  if (!ids.length) return [];
+  // entradas antigas podem nao ter "matches"; completa a partir do meta salvo
+  const metaKeys = ids.map((id) => fieldKey(id, 'meta'));
+  const data = await chrome.storage.local.get(metaKeys);
+  return ids.map((id) => {
+    const entry = reg.entries[id];
+    const meta = data[fieldKey(id, 'meta')];
+    return {
+      ...entry,
+      matches: Array.isArray(entry.matches) ? entry.matches : (meta?.matches || []),
+    };
+  });
 }
 
 export async function getRegistrySnapshot() {

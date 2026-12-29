@@ -56,6 +56,11 @@
       }
     });
 
+    try {
+      root().setAttribute(`data-sa-reg-${sid}`, '1');
+      window.dispatchEvent(new Event('sideagent-register'));
+    } catch (e) { /* ignore */ }
+
     return {
       send(req) {
         return new Promise((resolve, reject) => {

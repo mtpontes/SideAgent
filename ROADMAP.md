@@ -215,25 +215,72 @@ Componentes (nenhum implementado ainda; arquitetura detalhada em `ARCHITECTURE.m
    mudanca; documentar divergencias (GM_getTab/GM_saveTab, GM_cookie, GM_audio,
    GM_webRequest e window.onurlchange ficam pos-v1; interceptacao .user.js pos-v1).
 
-## Fase 3 - Integrar o agente da sidebar com os scripts
+## Fase 3 - Integrar o agente da sidebar com os scripts (implementada)
 
-- Novas tools do agente (definidas em `src/core/tools.js`, traduzidas para Anthropic
-  em `src/core/anthropic.js`):
-  - get_scripts - listar scripts instalados (nome, matches, enabled)
-  - get_script - codigo-fonte de um script
+- Tools do agente (definidas em `src/core/tools.js`, traduzidas para Anthropic
+  em `src/core/anthropic.js`, roteadas em `src/sidebar/userscript-tools.js`):
+  - get_scripts - listar scripts instalados (id, nome, namespace, versao, matches,
+    enabled, pendingUpdate)
+  - get_script - codigo-fonte e metadados de um script
   - create_script / update_script - escrever/editar script (com metadata block)
   - delete_script / toggle_script - remover / ativar-desativar
-- O agente passa a "codar" os userscripts: o usuario descreve o comportamento, o
-  agente cria o script, registra via userScripts e testa na aba atual (as tools
-  existentes - get_page_context, execute_script - continuam valendo para verificar).
-- Depuracao: o agente ve o efeito dos scripts no DOM via get_page_context e pode
-  receber GM_log sem o usuario abrir DevTools.
-- Seguranca: userscript e codigo arbitrario rodando no mundo da pagina - mesma
-  classe de risco do execute_script. As mitigacoes existentes continuam valendo
-  (campos password fora do contexto, rotulo de dados nao-confiaveis, anti-injection
-  no SYSTEM_PROMPT, teto de iteracoes). Confirmacao de acoes de alto risco decidida
-  (usuario, 2026-12-29): dialogos para acoes do agente (execute_script, click, type
-  com submit) e para instalar/editar/ativar userscripts.
+  - check_update / apply_update - verificar e aplicar update disponivel
+  - get_script_logs - logs recentes de GM_log por aba/script
+- O agente "coda" os userscripts: descreve o comportamento, cria/edita o script,
+  registra via userScripts e testa na aba atual (get_page_context/execute_script
+  continuam valendo para verificar).
+- Depuracao: o agente ve o efeito dos scripts no DOM via get_page_context e recebe
+  GM_log sem abrir DevTools (buffer no background + `get_script_logs`).
+- Seguranca: userscript e codigo arbitrario - mitigacoes existentes mantidas
+  (password fora do contexto, dados nao-confiaveis rotulados, anti-injection,
+  teto de iteracoes). Confirmacao de alto risco: dialogos para execute_script,
+  click, type com submit, create/update/delete/toggle/apply_update.
+
+Status Fase 3 (2026-12-29): concluida (validacao manual pelo usuario).
+- [x] 9 tools + SYSTEM_PROMPT + roteamento US_CMD
+- [x] confirmacoes de alto risco no loop do agente
+- [x] captura de GM_log sem DevTools
+- [x] testes unitarios (64) e harness CDP (install/worlds/snapshot/XHR/menu/UI/toggle/logs)
+- [x] validacao manual com provider real (Basalt/Ollama) pelo usuario
+- [x] QA manual residual (reload/restart, Edge/Brave, download/notificacao/clipboard,
+  update remoto) pelo usuario
+- [ ] commit das extensoes pos-v1 e release `release/x.x.x`
+
+## Fase 4 - Servidor MCP local para agentes externos (opcional, pos-roadmap)
+
+Objetivo: expor as capacidades do SideAgent como tools MCP para qualquer agente
+compativel na maquina (Claude Code/Desktop etc.), sem usar o loop de LLM da sidebar.
+
+Arquitetura proposta:
+- Servidor MCP local separado (`mcp/`, Node) falando stdio/HTTP com o agente
+  (`@modelcontextprotocol/sdk` ou JSON-RPC minimo); fica fora do pacote da extensao
+  para manter a extensao sem dependencias/build.
+- Ponte extensao <-> servidor local em localhost (WebSocket/HTTP + token) com
+  aprovacao explicita do usuario por URL/confirmacao (modelo parecido com
+  `@violentmonkey/mcp`).
+- Background expoe API interna de tools reaproveitando `US_CMD`/userscript-tools e
+  handlers de pagina (get_page_context, execute_script, click, type, extract_text,
+  screenshot) para abas autorizadas.
+- Tools MCP espelham `src/core/tools.js` (9 de userscript + 6 de pagina) + listar
+  abas autorizadas; agente externo substitui o loop/provider da sidebar.
+
+Seguranca/escopo:
+- Opt-in explicito; bind apenas localhost; token/pareamento revogavel; autorizacao
+  por aba (grant de abas) e por tool; modo read-only por padrao.
+- Acoes de alto risco (execute_script, click, type submit, mutacoes de userscript)
+  exigem confirmacao no cliente MCP (elicitation) ou liberacao explicita nas
+  configuracoes; nunca expor execute_script livre na rede.
+- Logs/auditoria das chamadas; desconectar/revogar a qualquer momento.
+- v0: tools/list + tools/call sem streaming; chamadas de alto risco recusadas sem
+  confirmacao.
+
+Testes/requisitos:
+- Unitarios do servidor/JSON-RPC + harness CDP atual; teste real com agente MCP
+  (criar/editar userscript e usar tools de pagina).
+- Node >= 22/24 para o servidor (fora da extensao); configuracao do cliente MCP
+  apontando para o comando stdio.
+- Decisoes em aberto: transporte (WebSocket vs HTTP/SSE vs native messaging), SDK
+  vs JSON-RPC minimo, escopo read-only vs completo, UI de pareamento/abas autorizadas.
 
 ## Status e proximos passos
 
@@ -253,17 +300,23 @@ Componentes (nenhum implementado ainda; arquitetura detalhada em `ARCHITECTURE.m
   @require/@resource na v1; confirmacao de alto risco; instalacao v1 por URL/colar/drop
   (interceptacao .user.js pos-v1); UI em abas Chat/Scripts.
 - Fase 2 etapas 1-4 concluidas (ver acima).
+- Extensoes pos-v1 implementadas em 2026-12-29: `window.onurlchange`, `GM_audio`/`GM.audio`
+  e interceptacao automatica de `.user.js` (pagina interna de instalacao + toggle na aba
+  Scripts), validadas no harness CDP (SPA `urlchange`, mute/estado de audio, interceptacao
+  on/off). Fora do escopo documentado: `GM_cookie`, `GM_getTab`/`GM_saveTab`/`GM_getTabs`,
+  `GM_webRequest`, `GM_mcp`.
 - Fase 3 implementada em 2026-12-29: tools do agente (`get_scripts`, `get_script`,
   `create_script`, `update_script`, `delete_script`, `toggle_script`, `check_update`,
   `apply_update`, `get_script_logs`) via `src/sidebar/userscript-tools.js`; confirmacao de
   alto risco para mutacoes (`confirmAction`); `GM_log` capturado no background e exposto
-  por `get_script_logs`; prompt do sistema atualizado; testes unitarios (61) e harness CDP
+  por `get_script_logs`; prompt do sistema atualizado; testes unitarios (64) e harness CDP
   (install, worlds, snapshot, @require/@resource, XHR, menu, UI, toggle, logs) passando.
-- QAs residuais (manual): reload/restart do navegador (reconcile onInstalled/onStartup),
-  Edge/Brave/outros Chromium, download/notificacao/clipboard reais, redirect/@connect deny,
-  update remoto e limites de worlds/scripts; release `release/x.x.x` apos validacao manual.
-- Proximo: validacao manual/QA, bump de versao e release; features pos-v1 (interceptacao
-  automatica `.user.js`, GM_cookie/TM tabs/audio, window.onurlchange, etc.).
+  `get_scripts` inclui matches no resumo.
+- Fase 3 concluida em 2026-12-29: validacao manual com provider real e QAs residuais
+  feitas pelo usuario. Pendente apenas commit das extensoes pos-v1 e release
+  `release/x.x.x`.
+- Fase 4 (opcional): servidor MCP local para agentes externos - ver secao propria acima;
+  nao iniciada.
 
 ## Fontes
 
