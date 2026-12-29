@@ -23,6 +23,12 @@ Na pratica:
 
 ## Roadmap e discovery
 
+- `ROADMAP.md` deve conter APENAS o que ainda falta implementar (fases/features
+  pendentes). Nunca manter secoes de fases concluidas nem status de itens ja entregues
+  no `ROADMAP.md`.
+- Ao concluir uma fase/feature, mover a secao correspondente e o status para
+  `.artifacts/ROADMAP-IMPLEMENTED.md` (nao versionado) e remover do `ROADMAP.md`.
+  Sempre que atualizar o roadmap, manter essa separacao.
 - O plano macro (Tampermonkey com agente de IA) esta em `ROADMAP.md`.
 - A definicao de arquitetura vigente e as regras para novas features estao em
   `ARCHITECTURE.md`. Ler antes de qualquer mudanca estrutural ou das fases 2 e 3.
