@@ -266,7 +266,7 @@ content/execute_script
 - Resultados/dados de pagina continuam nao-confiaveis (anti-injection no prompt);
   `page.js` normaliza `{ error }` de roteamento para `{ success:false, error }`.
 
-## Contexto por modelo (branch feat/context-budget)
+## Contexto por modelo (experimental)
 
 - Desligado por padrao (`ui:contextBudget = false`): o pipeline de envio permanece igual
   ao comportamento anterior; o diagnostico funciona apenas como leitura.

@@ -9,7 +9,7 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 - **Tool calls nativas**: clique, digitar, extrair texto, screenshot e script customizado
 - **Modelos dinamicos**: lista automaticamente os modelos disponiveis em cada provider
 - **Contexto de pagina**: o agente ve automaticamente a pagina onde esta
-- **Contexto por modelo (experimental na branch feat/context-budget)**: flag nas
+- **Contexto por modelo (experimental, flag desligada por padrao)**: flag nas
   Configuracoes (default desligada) para estimar tokens, adaptar historico/tool results a
   janela do modelo, detectar/catalogar contexto (Ollama `/api/ps`, Gemini, etc.), permitir
   override manual e exibir diagnostico/medidor; quando desligada mantem o envio anterior

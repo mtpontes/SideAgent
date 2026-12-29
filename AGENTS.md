@@ -74,7 +74,7 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
 - `src/core/` - logica pura: `tools.js` (TOOLS + SYSTEM_PROMPT), `anthropic.js`
   (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite do historico),
   `skills.js`, `mcp-protocol.js`, `gemini.js`, `provider-config.js`,
-  `provider-errors.js`, `tool-capability.js`.
+  `provider-errors.js`, `tool-capability.js`, `model-context.js` (orcamento de contexto).
   `toolCapabilities` (storage.local) guarda probe por provider/modelo; modelo
   `unsupported` nao recebe skills/MCP no turno.
 - `src/shared/constants.js` - tipos de mensagem (MSG), caminho do content script, chaves
@@ -123,6 +123,19 @@ com Enter e mutacoes de userscript/skill passam por confirmacao de alto risco
 - O rail (Chat/Scripts/Skills/MCP/Config) preserva o estado interno de cada tela ao trocar
   de tela: Chat mantem thread/lista e o chat aberto; Scripts/Skills mantem modo e editor;
   MCP mantem lista/editor; `chrome.storage.local` nao exige permissao no manifest.
+
+## Contexto por modelo
+
+- Flag `ui:contextBudget` (default desligada) nas Configuracoes; desligada mantem o envio
+  antigo e permite apenas diagnostico. Overrides em `context:modelOverrides`; metadata de
+  janela vem de override manual > provider (`listModelInfos`, Ollama `/api/ps`, Gemini,
+  campos extras) > catalogo > fallback estimado (32k local / 128k nuvem).
+- `src/core/model-context.js` estima tokens e monta a view enviada a cada chamada
+  (`buildContextBudget`), sem alterar o historico salvo; prioriza mensagem atual, contexto
+  de pagina e turnos recentes com grupos `tool_calls`+`tool` atomicos, compacta antigos em
+  nota textual, limita tool results e reduz tools opcionais quando o custo fixo estoura.
+- `runAgentLoop` usa o budgeter quando ligado, aplica retry `CONTEXT_LENGTH_EXCEEDED`
+  (75% e 50%) e expoe stats para o medidor `#context-meter` e para o diagnostico.
 
 ## Picker de elementos (Fase 6)
 
