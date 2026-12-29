@@ -71,13 +71,10 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
   `window.__aiSidebarInjected`): executa as acoes no DOM (get_page_context,
   execute_script, click, type, extract_text) e o picker de elementos (overlay em shadow
   DOM, selecao multipla numerada, actions start/stop/remove/clear/highlight).
-- `src/providers/` - `index.js` (registry PROVIDERS; ordem define dropdown e default
-  Basalt), `ollama.js` e `basalt.js` (adapters no contrato do ARCHITECTURE.md). Ollama:
-  API nativa em `http://localhost:11434`. Basalt: API estilo Anthropic em
-  `http://127.0.0.1:8090` (endpoint `/v1/messages`, header `x-api-key: basalt`).
 - `src/core/` - logica pura: `tools.js` (TOOLS + SYSTEM_PROMPT), `anthropic.js`
   (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite do historico),
-  `skills.js`, `mcp-protocol.js`, `tool-capability.js`, `provider-errors.js`.
+  `skills.js`, `mcp-protocol.js`, `gemini.js`, `provider-config.js`,
+  `provider-errors.js`, `tool-capability.js`.
   `toolCapabilities` (storage.local) guarda probe por provider/modelo; modelo
   `unsupported` nao recebe skills/MCP no turno.
 - `src/shared/constants.js` - tipos de mensagem (MSG), caminho do content script, chaves

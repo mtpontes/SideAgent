@@ -1,0 +1,53 @@
+// Adapter OpenAI-compatible: /models e /chat/completions (OpenAI, locais e genericos).
+import { TOOLS } from '../core/tools.js';
+import { ProviderError, classifyProviderHttpError, redactText } from '../core/provider-errors.js';
+import { providerFetchJson, providerHeaders, joinUrl } from './http.js';
+
+function extractMessage(data) {
+  const msg = data?.choices?.[0]?.message;
+  if (!msg) throw new ProviderError('PROVIDER_INVALID_RESPONSE', 'Resposta OpenAI-compatible sem choices[0].message');
+  const out = { role: 'assistant', content: typeof msg.content === 'string' ? msg.content : (msg.content == null ? '' : JSON.stringify(msg.content)) };
+  if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) {
+    out.tool_calls = msg.tool_calls.map((tc) => ({
+      id: tc.id || `call_${Math.random().toString(36).slice(2, 10)}`,
+      type: 'function',
+      function: {
+        name: tc.function?.name || tc.name || '',
+        arguments: typeof tc.function?.arguments === 'string'
+          ? tc.function.arguments
+          : JSON.stringify(tc.function?.arguments || tc.arguments || {}),
+      },
+    }));
+  }
+  return out;
+}
+
+export async function listModels(config, def) {
+  const url = joinUrl(config.baseUrl, '/models');
+  const headers = providerHeaders(config, { Accept: 'application/json' });
+  const data = await providerFetchJson({
+    url, method: 'GET', headers, timeoutMs: Math.min(config.timeoutMs || 30000, 8000),
+    label: def.label, secrets: [config.apiKey],
+  });
+  const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.models) ? data.models : []);
+  return list.map((m) => m?.id || m?.name).filter((id) => typeof id === 'string' && id);
+}
+
+export async function chat(config, def, messages, model, options = {}) {
+  const tools = options.tools ?? TOOLS;
+  const body = { model, messages, stream: false };
+  if (Array.isArray(tools) && tools.length) body.tools = tools;
+  if (options.maxTokens) body.max_tokens = options.maxTokens;
+  const url = joinUrl(config.baseUrl, '/chat/completions');
+  const headers = providerHeaders(config, { 'Content-Type': 'application/json' });
+  try {
+    const data = await providerFetchJson({
+      url, method: 'POST', headers, body, timeoutMs: config.timeoutMs,
+      label: def.label, secrets: [config.apiKey],
+    });
+    return extractMessage(data);
+  } catch (e) {
+    if (e instanceof ProviderError) throw e;
+    throw classifyProviderHttpError(500, redactText(String(e?.message || e), [config.apiKey]), def.label);
+  }
+}

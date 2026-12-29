@@ -1,6 +1,6 @@
 // Entry da sidebar: estado da UI, eventos e init. Orquestra providers,
 // loop de agente, storage e ponte com a pagina.
-import { PROVIDERS, getProvider } from '../providers/index.js';
+import { PROVIDERS, getProvider, initProviders, refreshProviders, getLastProviderModel, saveLastProviderModel } from '../providers/index.js';
 import { parseUserscriptMeta } from '../core/userscript-meta.js';
 import { parseChatImportText, DEFAULT_CHAT_TITLE } from '../core/chats.js';
 import {
@@ -25,6 +25,7 @@ import { runAgentLoop } from './agent.js';
 import { initScriptsView, refreshScriptsView } from './scripts-view.js';
 import { initSkillsView, refreshSkillsView } from './skills-view.js';
 import { initMcpView, refreshMcpView } from './mcp-view.js';
+import { initProvidersView, refreshProvidersView } from './providers-view.js';
 import * as chatsView from './chats-view.js';
 import { initDropdowns } from './dropdown.js';
 import * as elementsView from './elements-view.js';
@@ -40,6 +41,11 @@ import { getCapability, probeToolCalling, markRuntimeToolUse, markRuntimeToolsUn
 import * as ui from './ui.js';
 
 const els = ui.els;
+
+function providerEndpoint(providerId) {
+  try { return getProvider(providerId).baseUrl || ''; } catch { return ''; }
+}
+
 const AUTO_REFRESH_KEY = 'ui:autoRefreshContext';
 const AUTO_EXECUTE_KEY = 'ui:autoExecuteScripts';
 const AUTO_SAVE_SCRIPTS_KEY = 'ui:autoSaveScripts';
@@ -595,7 +601,7 @@ async function syncCapabilityStatus(extraError = '') {
   const providerId = els.providerSelect?.value || '';
   const model = els.modelSelect?.value || currentModel || '';
   if (!providerId || !model) { renderCapabilityStatus(null, extraError); return null; }
-  const rec = await getCapability(providerId, model);
+  const rec = await getCapability(providerId, model, providerEndpoint(providerId));
   renderCapabilityStatus(rec, extraError);
   return rec;
 }
@@ -604,14 +610,15 @@ async function probeCurrentModel({ force = false } = {}) {
   const providerId = els.providerSelect?.value || '';
   const model = els.modelSelect?.value || currentModel || '';
   if (!providerId || !model) return null;
-  const key = `${providerId}::${model}`;
+  const endpoint = providerEndpoint(providerId);
+  const key = `${providerId}::${model}@${endpoint}`;
   if (probeInFlight && probeInFlightKey === key) return probeInFlight;
   const provider = getProvider(providerId);
   probeInFlightKey = key;
   probeInFlight = (async () => {
     try {
       renderCapabilityStatus(null, 'testando...');
-      const rec = await probeToolCalling(provider, model, { force });
+      const rec = await probeToolCalling(provider, model, { endpoint, force });
       renderCapabilityStatus(rec);
       return rec;
     } catch (e) {
@@ -629,7 +636,7 @@ async function ensureCapabilityGate({ autoProbe = false } = {}) {
   const providerId = els.providerSelect?.value || '';
   const model = els.modelSelect?.value || currentModel || '';
   if (!providerId || !model) return 'unknown';
-  let rec = await getCapability(providerId, model);
+  let rec = await getCapability(providerId, model, providerEndpoint(providerId));
   if (!rec && autoProbe && (await hasOptionalAgentFeatures())) {
     rec = await probeCurrentModel({ force: false });
   }
@@ -662,7 +669,7 @@ async function buildTurnParams() {
 
 // --- Models / providers ---
 
-function setConnectionState(state, providerId, model) {
+function setConnectionState(state, providerId, model, detail = '') {
   const el = els.connectionIndicator;
   if (!el) return;
   el.classList.toggle('is-online', state === 'online');
@@ -670,38 +677,65 @@ function setConnectionState(state, providerId, model) {
   let label;
   if (state === 'online') label = `Conectado: ${providerId} / ${model}`;
   else if (state === 'loading') label = `Conectando a ${providerId}...`;
+  else if (detail) label = `Sem conexao com ${providerId}: ${String(detail).slice(0, 240)}`;
   else label = providerId ? `Sem conexao com ${providerId}` : 'Sem conexao com o modelo';
   el.title = label;
   el.setAttribute('aria-label', label);
 }
 
-async function loadModels() {
+async function loadModels({ preferredModel = null } = {}) {
   const provider = getProvider(els.providerSelect.value);
   setConnectionState('loading', provider.id, null);
   const health = await provider.listModels();
 
   if (!health.ok) {
-    ui.showModelMessage('Servidor offline');
-    setConnectionState('offline', provider.id, null);
+    currentModel = null;
+    const msg = health.code === 'PROVIDER_NOT_CONFIGURED'
+      ? 'Configurar chave em Provedores'
+      : health.code === 'PROVIDER_INVALID_URL'
+        ? 'URL invalida em Provedores'
+        : 'Servidor offline';
+    ui.showModelMessage(msg);
+    setConnectionState('offline', provider.id, null, health.error || '');
+    await saveLastProviderModel(provider.id, '');
+    await syncCapabilityStatus();
     return;
   }
 
-  if (health.models.length === 0) {
+  let models = Array.isArray(health.models) ? health.models.slice() : [];
+  const fallbackModel = provider.config?.defaultModel || '';
+  if (fallbackModel && !models.includes(fallbackModel)) models.unshift(fallbackModel);
+  if (models.length === 0) {
+    currentModel = null;
     ui.showModelMessage('Nenhum modelo');
     setConnectionState('offline', provider.id, null);
+    await saveLastProviderModel(provider.id, '');
+    await syncCapabilityStatus();
     return;
   }
 
-  ui.populateModels(health.models);
+  ui.populateModels(models);
 
-  // Pega o preferencial se existir, senao o primeiro
-  const preferred = provider.preferredModel
-    ? health.models.find(m => m.startsWith(provider.preferredModel))
-    : null;
-  els.modelSelect.value = preferred || health.models[0];
+  let selected = '';
+  if (preferredModel && models.includes(preferredModel)) selected = preferredModel;
+  if (!selected && provider.preferredModel) selected = models.find((m) => m.startsWith(provider.preferredModel)) || '';
+  if (!selected && fallbackModel && models.includes(fallbackModel)) selected = fallbackModel;
+  if (!selected) selected = models[0];
+  els.modelSelect.value = selected;
   currentModel = els.modelSelect.value;
   setConnectionState('online', provider.id, currentModel);
+  await saveLastProviderModel(provider.id, currentModel);
   syncCapabilityStatus().then(() => ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus())).catch(() => {});
+}
+
+async function handleProviderConfigChange() {
+  await refreshProviders();
+  const selected = els.providerSelect.value;
+  ui.populateProviders(Object.values(PROVIDERS));
+  if (PROVIDERS[selected]) els.providerSelect.value = selected;
+  await loadModels({ preferredModel: currentModel || null });
+  await syncCapabilityStatus();
+  ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus()).catch(() => {});
 }
 
 // --- Configuracoes ---
@@ -775,7 +809,7 @@ async function initSettings() {
       const providerId = els.providerSelect?.value || '';
       const model = els.modelSelect?.value || currentModel || '';
       if (!providerId || !model) return;
-      await clearCapability(providerId, model);
+      await clearCapability(providerId, model, providerEndpoint(providerId));
       await syncCapabilityStatus();
     });
   }
@@ -891,6 +925,7 @@ async function processUserMessage(userText) {
     const providerId = els.providerSelect.value;
     const provider = getProvider(providerId);
     const turn = await buildTurnParams();
+    const endpoint = providerEndpoint(providerId);
     const skillSession = { skillCache: new Map(), skillReadChars: 0 };
     const mcpToolInfo = turn.mcpToolInfo || {};
 
@@ -920,10 +955,10 @@ async function processUserMessage(userText) {
         onAssistant: (text) => ui.addMessage('agent', text),
         onError: (text) => ui.addMessage('error', text),
         onStatus: (text) => ui.setStatus(text),
-        onToolCalls: () => { markRuntimeToolUse(providerId, currentModel).then(() => syncCapabilityStatus()).catch(() => {}); },
+        onToolCalls: () => { markRuntimeToolUse(providerId, currentModel, endpoint).then(() => syncCapabilityStatus()).catch(() => {}); },
         onProviderError: (e) => {
           if (e?.code === 'TOOLS_UNSUPPORTED') {
-            markRuntimeToolsUnsupported(providerId, currentModel, '', providerErrorMessage(e))
+            markRuntimeToolsUnsupported(providerId, currentModel, endpoint, providerErrorMessage(e))
               .then(() => syncCapabilityStatus()).catch(() => {});
           }
         },
@@ -949,14 +984,19 @@ els.providerSelect.addEventListener('change', async () => {
   await loadModels();
   await syncCapabilityStatus();
   ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus()).catch(() => {});
-  ui.setStatus(`Provider: ${els.providerSelect.value}, Modelo: ${currentModel}`);
-  setTimeout(() => ui.setStatus('Pronto'), 2000);
+  ui.setStatus(currentModel
+    ? `Provider: ${els.providerSelect.value}, Modelo: ${currentModel}`
+    : `Provider ${els.providerSelect.value}: configure/servidor offline`);
+  setTimeout(() => ui.setStatus('Pronto'), 2500);
 });
 
 // Troca de modelo pelo dropdown
 els.modelSelect.addEventListener('change', async () => {
   currentModel = els.modelSelect.value;
-  if (currentModel) setConnectionState('online', els.providerSelect.value, currentModel);
+  if (currentModel) {
+    setConnectionState('online', els.providerSelect.value, currentModel);
+    await saveLastProviderModel(els.providerSelect.value, currentModel);
+  }
   await syncCapabilityStatus();
   ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus()).catch(() => {});
   ui.setStatus(`Modelo: ${currentModel}`);
@@ -1035,6 +1075,7 @@ initDropdowns();
 initScriptsView();
 initSkillsView();
 initMcpView();
+initProvidersView({ onChange: () => handleProviderConfigChange() });
 
 chatsView.initChatsView({
   onCreate: () => { void createNewChat(); },
@@ -1072,13 +1113,20 @@ els.navMcp.addEventListener('click', () => {
   ui.switchScreen('mcp');
   refreshMcpView();
 });
+els.navProviders.addEventListener('click', () => {
+  ui.switchScreen('providers');
+  refreshProvidersView();
+});
 els.navConfig.addEventListener('click', () => ui.switchScreen('config'));
 
 // --- Init ---
 
 async function init() {
   try {
+    await initProviders();
     ui.populateProviders(Object.values(PROVIDERS));
+    const last = await getLastProviderModel();
+    if (last.providerId && PROVIDERS[last.providerId]) els.providerSelect.value = last.providerId;
     await initSettings();
     chrome.runtime.onMessage.addListener(onPickEvent);
     const { activeChat: initialChat } = await initializeChatStore();
@@ -1086,7 +1134,7 @@ async function init() {
     renderActiveChat();
     await refreshChatList();
     onChatIndexChanged((evt) => { void handleExternalChatChange(evt); });
-    await loadModels();
+    await loadModels({ preferredModel: last.providerId === els.providerSelect.value ? last.model : null });
     await syncCapabilityStatus();
     ui.setStatus('Pronto');
     await updateActiveTab();

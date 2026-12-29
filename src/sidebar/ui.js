@@ -28,6 +28,7 @@ export const els = {
   navScripts: document.getElementById('nav-scripts'),
   navSkills: document.getElementById('nav-skills'),
   navMcp: document.getElementById('nav-mcp'),
+  navProviders: document.getElementById('nav-providers'),
   navConfig: document.getElementById('nav-config'),
   chatView: document.getElementById('chat-view'),
   chatListPanel: document.getElementById('chat-list-panel'),
@@ -50,6 +51,8 @@ export const els = {
   skillsRoot: document.getElementById('skills-root'),
   mcpView: document.getElementById('mcp-view'),
   mcpRoot: document.getElementById('mcp-root'),
+  providersView: document.getElementById('providers-view'),
+  providersRoot: document.getElementById('providers-root'),
   configView: document.getElementById('config-view'),
   capabilityStatus: document.getElementById('tool-capability-status'),
   capabilityTest: document.getElementById('tool-capability-test'),
@@ -169,6 +172,7 @@ const SCREENS = {
   scripts: { button: els.navScripts, view: els.scriptsView },
   skills: { button: els.navSkills, view: els.skillsView },
   mcp: { button: els.navMcp, view: els.mcpView },
+  providers: { button: els.navProviders, view: els.providersView },
   config: { button: els.navConfig, view: els.configView },
 };
 

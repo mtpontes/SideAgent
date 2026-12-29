@@ -5,9 +5,9 @@ userscripts MV3 que executa scripts compativeis com Tampermonkey/Violentmonkey
 (instalaveis do GreasyFork e afins) e cujo agente da sidebar consegue criar, editar e
 depurar esses scripts por conversacao, em vez de o usuario codar na mao.
 
-Este arquivo lista apenas o que ainda falta implementar: Fases 4, 6, 7, 8 e 9.
-O historico das fases ja concluidas (0, 1, 2, 3, 5, 10, 11 e 12), descoberta, fontes e
-decisoes de produto fica em `.artifacts/ROADMAP-IMPLEMENTED.md` (nao versionado). A definicao de
+Este arquivo lista apenas o que ainda falta implementar: Fases 4, 7b, 8 e 9.
+O historico das fases ja concluidas (0, 1, 2, 3, 5, 6, 7, 10, 11 e 12), descoberta,
+fontes e decisoes de produto fica em `.artifacts/ROADMAP-IMPLEMENTED.md` (nao versionado). A definicao de
 arquitetura vigente esta em `ARCHITECTURE.md`.
 
 ## Sumario das fases pendentes
@@ -15,9 +15,10 @@ arquitetura vigente esta em `ARCHITECTURE.md`.
 - **Fase 4 - Servidor MCP local (opcional)**: expor o SideAgent como servidor MCP para
   agentes externos na maquina, via sidecar local com pareamento e autorizacao por aba.
   Status: nao iniciada.
-- **Fase 7 - Provedores externos e locais**: OpenAI, Anthropic, Gemini e
-  OpenAI-compatible, com forte suporte local-first (presets LM Studio/vLLM/llama.cpp/
-  LocalAI/Jan etc.), configuracao/credenciais e streaming. Status: nao iniciada.
+- **Fase 7b - Streaming SSE de respostas (proposta)**: renderizacao incremental de texto e
+  tool calls via SSE por provider, botao Parar com AbortController e fallback automatico para
+  resposta unica (`stream:false`); nao entra na v1 (Fase 7 entregue sem streaming).
+  Status: nao iniciada.
 - **Fase 8 - Automacoes estilo Puppeteer**: fluxos programaveis/gravaveis executados na
   extensao, com exportacao/runner Puppeteer/Playwright opcional. Status: nao iniciada.
 - **Fase 9 - Schedules/cron**: agendamento local de fluxos, userscripts, prompts ao
@@ -59,109 +60,6 @@ Testes/requisitos:
   apontando para o comando stdio.
 - Decisoes em aberto: transporte (WebSocket vs HTTP/SSE vs native messaging), SDK
   vs JSON-RPC minimo, escopo read-only vs completo, UI de pareamento/abas autorizadas.
-
-## Fase 7 - Integracao com provedores externos e forte suporte a integracoes locais
-
-Objetivo: permitir usar a sidebar/agente com provedores de LLM hospedados (nuvem) e
-outros endpoints compativeis, com **forte prioridade para integracoes locais** (alem
-dos atuais Ollama e Basalt), mantendo o contrato de provider do `ARCHITECTURE.md` e o
-resto da extensao sem depender de um provider especifico.
-
-Suporte local robusto (prioritario):
-- Presets locais prontos: Ollama nativo (`localhost:11434`), Basalt
-  (`127.0.0.1:8090`), LM Studio (`localhost:1234`), vLLM (`localhost:8000`),
-  llama.cpp server (`localhost:8080`), LocalAI (`localhost:8080`), Jan
-  (`localhost:1337`), text-generation-webui (`localhost:5000`), KoboldCpp
-  (`localhost:5001`), alem de host/porta custom (inclusive `127.0.0.1`, `[::1]` e
-  maquinas na LAN).
-- Descoberta/health local: detectar/consultar provedores locais com timeout curto,
-  mostrar online/offline por provider, listar modelos automaticamente
-  (`GET /v1/models`, `/api/tags`), nao exigir API key para loopback (key opcional
-  quando o servidor local pedir), permitir http em localhost/LAN privada com aviso
-  para baseURL remota.
-- OpenAI-compatible local: seletor de preset + baseURL custom + headers extras;
-  adaptacao a servidores que nao suportam tools/streaming ou usam variacoes do
-  formato (capability detection + fallback: modo sem tools/chat simples quando o
-  servidor nao aceitar; endpoint `/v1/chat/completions` e `/v1/models`).
-- Experiencia local-first: Ollama/Basalt/endpoints locais sao default quando
-  disponiveis; provider de nuvem so e usado se selecionado/configurado; estado dos
-  servidores locais visivel sem bloquear a sidebar; ultimo provider/modelo local
-  lembrado.
-- Ollama nativo continua suportando tools; desejavel avaliar gestao basica de
-  modelos locais na UI (listar/baixar/remover via API do Ollama) e diagnostico de
-  CORS (`OLLAMA_ORIGINS`) com mensagem clara.
-- Testes: servidores HTTP locais mockados (loopback/LAN, sem auth, com auth
-  opcional, health/models/chat/tools/streaming/erros), descoberta/offline,
-  regressao Ollama/Basalt e teste manual com servidores locais reais.
-
-Provedores propostos:
-- **OpenAI**: API oficial (`api.openai.com`), Chat Completions com tools (formato
-  interno atual) e endpoint `/v1/models`; prever suporte a Responses API se fizer
-  sentido na epoca (tool calls/streaming tem formatos diferentes).
-- **Anthropic**: API oficial (`api.anthropic.com`, `/v1/messages`, modelo e tool_use
-  via `src/core/anthropic.js` ja existente; `/v1/models`), headers `x-api-key` +
-  `anthropic-version`.
-- **Google Gemini**: Generative Language API (`generativelanguage.googleapis.com`),
-  `generateContent`/`streamGenerateContent` com function declarations e traducao de
-  tool calls para o formato interno; chave via header `x-goog-api-key` (nao na URL).
-- **OpenAI-compatible generico**: um adapter configuravel com `baseURL` + API key +
-  headers opcionais, cobrindo presets/uso real: OpenRouter, Groq, Together, DeepSeek,
-  Mistral, xAI, LM Studio, vLLM, llama.cpp server, LocalAI e afins; lista de modelos
-  com fallback para modelo digitado manualmente/lista do preset.
-- **Azure OpenAI** (opcional, se o adapter OpenAI-compatible nao cobrir): endpoint por
-  deployment, `api-version`, header `api-key`.
-- **Manter locais**: Ollama (API nativa) e Basalt continuam como estao; o registry
-  passa a incluir todos com a mesma interface e permite escolher o default.
-
-Configuracao e credenciais:
-- Tela/configuracao de provedores na sidebar (aba/modal proprio ou secao dentro de
-  Chat/Scripts; decidir na implementacao): selecionar provider, API key (input
-  password), baseURL custom, headers extras quando suportado, modelo padrao,
-  testar conexao/health, listar/atualizar modelos, salvar/limpar configuracao.
-- API keys persistidas em `chrome.storage.local` (ou `storage.session` quando o
-  usuario optar por nao salvar), nunca no `chatHistory`, nunca enviadas a pagina/
-  content script/LLM/log; mascaradas na UI; aviso de armazenamento local em texto
-  claro do Chrome; opcao de remover chave.
-- Host permissions: `<all_urls>` atual ja cobre os endpoints; validar baseURL custom
-  apenas http(s) (preferir https, permitir localhost/http local) e nunca montar URL
-  com credenciais; documentar que provedores externos recebem o contexto da pagina
-  como qualquer provider atual (dados nao-confiaveis/anti-injection continuam).
-
-Arquitetura/contrato:
-- `src/providers/` ganha adapters para cada provider, registry com metadados
-  (label, id, capabilities: tools, streaming, vision?, maxContext?, configSchema)
-  e configuracao persistida por provider; `getProvider(id)` continua fonte unica,
-  sem `if/else` de provider no loop/UI.
-- Adapter implementa `listModels()` e `chat(messages, model, options?)` retornando
-  o mesmo `{ role:'assistant', content, tool_calls? }`; helper comum para HTTP
-  (timeout, abort, erro com status/body resumido, retry/backoff para 429/5xx
-  quando seguro), traducao de tools/resultados e streaming SSE opcional.
-- Erros claros para 401/403 (chave invalida), 404/modelo inexistente, 429/limite,
-  timeout/falha de rede, sem derrubar a sidebar.
-- Ajustes na UI da sidebar: provider/model dropdowns continuam; configuracao
-  especifica do provider (key/baseURL) aparece quando aplicavel; estado de
-  conexao/erro por provider; chave nunca aparece em log/console/erro.
-
-Itens desejaveis/avaliar junto:
-- Streaming de respostas (SSE) com botao Parar integrado ao AbortController;
-  fallback para resposta unica quando o provider nao suportar.
-- Suporte a imagem no `screenshot` para provedores multimodais (hoje o tool result
-  e textual); depende de capability/vision do modelo.
-- Contagem/estimativa de tokens e aviso de contexto quando suportado.
-- Presets de modelos e defaults por provider; retomar ultimo provider/modelo usado.
-- Testes de contrato dos adapters com `fetch` mockado (texto, tool calls, erros
-  HTTP, resposta malformada, SSE, abort) e fixtures por provider; harness CDP/manual
-  com chaves reais opcionais (skip sem key); regressao Ollama/Basalt.
-- Seguranca: chaves fora do historico/contexto do LLM; nunca logar headers; validar
-  que `baseURL` custom nao aponta para esquema invalido; manter mitigacoes atuais.
-
-Fora de escopo inicial:
-- Login OAuth/assinatura ChatGPT/Claude (usar API keys oficiais), AWS Bedrock/Vertex
-  (assinatura/Auth complexa; possivel pos-roadmap), billing/gestao de custos,
-  sincronizacao de chaves entre dispositivos.
-- Decisoes em aberto: configuracao em modal vs aba dedicada; streaming na v1 ou
-  depois; OpenAI Responses API vs Chat Completions; Azure/Bedrock na v1; quais
-  provedores OpenAI-compatible entram como presets prontos.
 
 ## Fase 8 - Automacoes estilo Puppeteer (fluxos programaveis e exportacao)
 
@@ -267,15 +165,36 @@ Comportamento:
   distribuicao entre maquinas, dependencias entre tarefas/pipelines (pos-v1), UI de
   calendario completa.
 
+## Fase 7b - Streaming SSE de respostas (proposta pos-v1)
+
+Objetivo: renderizar respostas do modelo incrementalmente no chat usando Server-Sent Events
+(SSE), reduzindo a latencia percebida e permitindo interromper a geracao no meio.
+
+Estado: nao iniciada. A Fase 7 foi entregue sem streaming (resposta unica), com o contrato
+`provider.chat(messages, model, options)` preparado para extensao.
+
+Escopo proposto:
+- Suporte opcional a streaming no contrato de provider (callback/iterador de deltas) e
+  capability `streaming` por provider/modelo.
+- Adapters: OpenAI-compatible (`stream:true`, chunks de `delta.content` e `tool_calls`),
+  Anthropic (eventos de message/content_block/tool_use), Gemini
+  (`streamGenerateContent`/SSE) e Ollama (`stream:true`); Basalt conforme suporte do servidor.
+- Loop do agente monta texto incremental e argumentos de tool call fragmentados; UI atualiza
+  a mensagem em andamento e o botao Parar usa AbortController para cancelar a requisicao.
+- Fallback automatico para requisicao unica (`stream:false`) quando provider/endpoint nao
+  suportar streaming ou retornar erro; tool calling nao pode quebrar por causa do stream.
+- Testes com SSE mockado por provider, tool calls fragmentados, abort, fallback e regressao
+  do modo sem streaming.
+
+Fora do escopo: WebSocket, streaming de resultados de tools e cancelamento colaborativo.
+
 ## Status e proximos passos
 
 - Fase 4 (opcional): servidor MCP local para agentes externos - ver secao propria acima;
   nao iniciada.
-- Fase 7 (feature pedida pelo usuario): integracao com provedores externos (OpenAI,
-  Anthropic, Gemini, OpenAI-compatible; configuracao de API keys/baseURL/modelos,
-  streaming/erros/seguranca), com forte suporte a integracoes locais (presets
-  Ollama/Basalt/LM Studio/vLLM/llama.cpp/LocalAI/Jan etc., descoberta/health local,
-  local-first) - ver secao propria acima; nao iniciada.
+- Fase 7b (proposta pos-v1): streaming SSE de respostas (texto incremental, tool_calls
+  fragmentados, Parar/abort no meio da geracao e fallback `stream:false` para providers/
+  endpoints sem suporte). Nao iniciada; a Fase 7 foi entregue com resposta unica.
 - Fase 8 (feature pedida pelo usuario): automacoes estilo Puppeteer (fluxos
   programaveis/gravaveis, execucao interna + exportacao/runner Puppeteer/Playwright
   opcional, tools do agente, logs) - ver secao propria acima; nao iniciada.

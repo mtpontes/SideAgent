@@ -4,7 +4,7 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 
 ## Features
 
-- **Dois providers**: Ollama (local) e Basalt (API Anthropic local)
+- **Provedores**: locais-first (Basalt, Ollama, LM Studio, vLLM, llama.cpp server, LocalAI, Jan, text-generation-webui, KoboldCpp), OpenAI-compatible custom/presets (OpenRouter, Groq, Together, DeepSeek, Mistral, xAI), OpenAI, Anthropic e Gemini
 - **Manipulacao total do DOM**: o agente pode executar JavaScript arbitrario na pagina
 - **Tool calls nativas**: clique, digitar, extrair texto, screenshot e script customizado
 - **Modelos dinamicos**: lista automaticamente os modelos disponiveis em cada provider
@@ -12,7 +12,7 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 - **Selecao de elementos**: modo inspetor na pagina com destaque persistente, badges
   numerados, hover/tooltip, lista na sidebar (remover/limpar/hover destaca) e acesso do
   agente por `get_selected_elements`/`selectedElements` para referenciar "elemento N"
-- **Navegacao por rail**: painel lateral fixo com telas Chat, Scripts, Skills, MCP e Config
+- **Navegacao por rail**: painel lateral fixo com telas Chat, Scripts, Skills, MCP, Provedores e Config
 - **Multiplos chats**: historico de conversas com lista, busca, fixar, arquivar, duplicar,
   renomear, excluir, exportar/importar JSON e migracao do historico antigo; cada chat tem
   seu proprio contexto e o rail lembra a tela/conversa/script abertos
@@ -33,9 +33,12 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 - **MCP (cliente)**: tela propria para servidores MCP HTTP/SSE e stdio (via bridge local
   `node mcp/bridge.mjs --port 8765 --token <token>`, Node 22 sem dependencias); tools
   dinamicas `mcp__servidor__tool` com politica ask/allow/deny, resources/prompts e auditoria
-- **Tool capability por modelo**: probe de tool calling persistido por provider/modelo;
+- **Tool capability por modelo**: probe de tool calling persistido por provider/modelo/endpoint;
   quando o modelo nao suporta, skills e MCP ficam desativados apenas para ele (troque de
   modelo ou reteste em Config)
+- **Tela Provedores**: baseURL, API key (storage.local ou apenas sessao), headers extras,
+  modelo padrao, presets locais/OpenAI-compatible, testar conexao e status online/offline;
+  ultimo provider/modelo lembrado; sem streaming SSE na v1
 
 ## Instalacao
 
@@ -60,6 +63,19 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 2. Abra a sidebar da extensao
 3. Selecione "Basalt" no dropdown de provider
 4. O modelo sera carregado automaticamente
+
+### Outros providers
+
+Abra a tela **Provedores** no rail para configurar:
+
+- locais OpenAI-compatible: LM Studio (`:1234/v1`), vLLM (`:8000/v1`), llama.cpp server
+  (`:8080/v1`), LocalAI (`:8080/v1`), Jan (`:1337/v1`), text-generation-webui (`:5000/v1`),
+  KoboldCpp (`:5001/v1`) e OpenAI-compatible custom;
+- nuvem: OpenAI, Anthropic, Gemini e presets OpenAI-compatible (OpenRouter, Groq, Together,
+  DeepSeek, Mistral, xAI);
+- API key: por padrao em `chrome.storage.local` (mascarada), ou apenas na sessao
+  (`chrome.storage.session`) desmarcando "Salvar chave neste navegador"; botao para remover.
+- BaseURL remota exige HTTPS; HTTP e permitido para localhost/LAN privada com aviso.
 
 ## Tools disponiveis
 

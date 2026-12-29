@@ -655,3 +655,31 @@ globalThis.__sideagentTransport = {
 - **Testes**: `tests/skills.test.js`, `tests/skills-store.test.js`, `tests/mcp.test.js`
   (protocolo, HTTP mock, sidecar real com servidor stdio mock), `tests/agent.test.js`
   (politica allow/ask/deny, tools dinamicas, alto risco de skills).
+
+
+## Fase 7 - Providers externos e locais
+
+- **Registry/config** (`src/providers/registry.js`, `config.js`, `index.js`,
+  `src/core/provider-config.js`): catalogo local-first com 13 entradas (Basalt, Ollama,
+  presets locais OpenAI-compatible, OpenAI-compatible custom/presets de nuvem, OpenAI,
+  Anthropic, Gemini), metadados (`kind`, `local`, `requiresKey`, `defaults`,
+  `capabilities.streaming=false`) e `getProvider(id)` unico. Configuracao em
+  `providers:config` (storage.local) com segredo opcional em `providers:sessionSecrets`
+  (storage.session); ultimo provider/modelo em `providers:last`. BaseURL valida http(s)
+  sem credenciais; HTTP so localhost/LAN privada, HTTPS para remoto.
+- **Adapters**: `openai-compatible.js` (OpenAI, locais e genericos; `/models`,
+  `/chat/completions`), `anthropic.js` (Anthropic e Basalt; `/v1/models`,
+  `/v1/messages`), `gemini.js` + `src/core/gemini.js` (`/v1beta/models`,
+  `:generateContent`, chave em header `x-goog-api-key`), `ollama.js` (`/api/tags`,
+  `/api/chat`). `http.js` centraliza timeout/abort, retry GET 429/5xx e erros tipados
+  (`provider-errors.js`) com redacao de segredos. Streaming SSE fica fora da v1
+  (proposta pendente no ROADMAP).
+- **UI**: tela Provedores no rail (`providers-view.js`), status local testado com
+  timeout curto, editor de baseURL/API key/headers/modelo padrao/timeout/preset,
+  remover chave e testar conexao; header mantem dropdowns e restaura ultimo
+  provider/modelo. Capability cache inclui o endpoint efetivo
+  (`provider::model@baseUrl`), invalidando probes quando a baseURL muda.
+- **Testes**: `tests/providers-config.test.js` e `tests/providers.test.js` (validacao de
+  URL, store local/session, Gemini, OpenAI-compatible, Anthropic/Basalt, Ollama e
+  redacao de chave); validado via CDP com servidor OpenAI-compatible mock (models,
+  chat, selecao/restauracao e tela Provedores).

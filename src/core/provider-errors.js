@@ -42,9 +42,15 @@ export function classifyProviderHttpError(status, body, label = 'Provider') {
 
 export function providerErrorMessage(error) {
   if (!error) return 'Erro desconhecido';
-  if (error.code === 'TOOLS_UNSUPPORTED') return error.message;
-  if (error.code === 'AUTH_ERROR' || error.code === 'MODEL_NOT_FOUND' || error.code === 'RATE_LIMIT'
-    || error.code === 'CONTEXT_LENGTH_EXCEEDED' || error.code === 'PROVIDER_SERVER_ERROR'
-    || error.code === 'PROVIDER_HTTP_ERROR') return error.message;
-  return String(error.message || error);
+  if (error.message) return String(error.message);
+  return String(error);
+}
+
+export function redactText(text, secrets = []) {
+  let s = String(text ?? '');
+  for (const secret of secrets) {
+    const value = String(secret || '');
+    if (value.length >= 3) s = s.split(value).join('***');
+  }
+  return s.replace(/(authorization|x-api-key|api-key)\s*[:=]\s*[^\n]+/gi, '$1: ***');
 }

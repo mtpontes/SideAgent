@@ -7,6 +7,7 @@ import * as store from './skills-store.js';
 import { els, confirmDialog } from './ui.js';
 import { icon } from './icons.js';
 import { getCapability } from './tool-capability.js';
+import { getProvider } from '../providers/index.js';
 
 const TEMPLATE = `---
 name: minha-skill
@@ -77,7 +78,9 @@ async function loadCapabilityGate() {
     const providerId = els.providerSelect?.value || '';
     const model = els.modelSelect?.value || '';
     if (!providerId || !model) { state.capabilityNote = ''; return; }
-    const rec = await getCapability(providerId, model);
+    let endpoint = '';
+    try { endpoint = getProvider(providerId).baseUrl || ''; } catch { /* ignore */ }
+    const rec = await getCapability(providerId, model, endpoint);
     if (rec && rec.supported === false) {
       const when = rec.testedAt ? new Date(rec.testedAt).toLocaleString() : '';
       state.capabilityNote = `Skills desativadas para ${providerId} / ${model}: tool calling nao suportado${when ? ` (testado em ${when})` : ''}. Troque de modelo ou teste novamente em Config.`;
