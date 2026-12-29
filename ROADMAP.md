@@ -15,9 +15,6 @@ arquitetura vigente esta em `ARCHITECTURE.md`.
 - **Fase 4 - Servidor MCP local (opcional)**: expor o SideAgent como servidor MCP para
   agentes externos na maquina, via sidecar local com pareamento e autorizacao por aba.
   Status: nao iniciada.
-- **Fase 6 - Modo de selecao de elementos**: inspetor na pagina com selecao multipla
-  enumerada e visivel ao agente (`get_page_context`, acoes por "elemento N").
-  Status: nao iniciada.
 - **Fase 7 - Provedores externos e locais**: OpenAI, Anthropic, Gemini e
   OpenAI-compatible, com forte suporte local-first (presets LM Studio/vLLM/llama.cpp/
   LocalAI/Jan etc.), configuracao/credenciais e streaming. Status: nao iniciada.
@@ -62,54 +59,6 @@ Testes/requisitos:
   apontando para o comando stdio.
 - Decisoes em aberto: transporte (WebSocket vs HTTP/SSE vs native messaging), SDK
   vs JSON-RPC minimo, escopo read-only vs completo, UI de pareamento/abas autorizadas.
-
-## Fase 6 - Modo de selecao de elementos (inspector na pagina)
-
-Objetivo: permitir ao usuario ativar na extensao um modo de selecao de elementos
-inspirado no inspetor do DevTools, selecionando um ou mais elementos da pagina para
-que a extensao e o agente da sidebar vejam exatamente o que foi escolhido. Cada
-selecao recebe um numero estavel (1, 2, 3...) para o usuario referenciar na conversa
-(ex.: "mude a cor do elemento 2", "clique no elemento 1").
-
-Comportamento proposto:
-- Toggle "Selecionar elementos" na sidebar (Chat) ativa o modo na aba atual via content
-  script; overlay proprio com `pointer-events: none` e destaque no hover + tooltip
-  (tag#id.classes) similar ao DevTools; clique captura o elemento em vez de acionar a
-  pagina (listeners em fase de captura, preventDefault/stopPropagation); Esc encerra o
-  modo; status/botao indicam modo ativo.
-- Multi-selecao enumerada: cada clique adiciona um elemento na ordem (1..N); elemento
-  ja selecionado nao duplica; badge/numero exibido sobre o elemento na pagina e lista
-  numerada na sidebar; remover selecao individual e limpar todas; hover na lista pode
-  destacar o elemento correspondente; limite configuravel (ex.: 50) e estado por aba
-  (limpo ao navegar/fechar a aba ou manualmente).
-- Captura por elemento: numero, ref, selector CSS unico (evoluir o `buildSelector` do
-  content script), tag, id, classes, texto visivel truncado (sem valor de campos
-  password/input sensivel), role/aria-label/placeholder/href/name, atributos
-  relevantes e rect/visibilidade; posicao atualizada ao rolar/redimensionar.
-- Extensao/agente: selecoes vivem no content script/estado da sidebar por aba e sao
-  sincronizadas com a sidebar/background; `get_page_context` inclui
-  `selectedElements` numerados (ou tool dedicada `get_selected_elements`, decidir na
-  implementacao); o chat/agente recebe as selecoes rotuladas como dados nao-confiaveis
-  (mesmo rotulo anti-injection atual) e o SYSTEM_PROMPT explica que "elemento N"
-  refere-se a lista; acoes do agente (`execute_script`/`click`/`type`) podem usar o
-  selector capturado.
-- Isolamento/seguranca: overlay proprio fora do DOM semantico da pagina (shadow DOM ou
-  id reservado ignorado pelo picker); nunca capturar valores de campos password;
-  limitar texto/quantidade de selecoes; funciona em paginas http/https com injecao
-  permitida; iframes/shadow DOM tratados como extensao posterior (v1 top frame,
-  documentar).
-- Arquitetura/UI: content script continua classico e autocontido (novas actions como
-  `start_element_pick`/`stop_element_pick`/`get_selected_elements`/
-  `clear_selected_elements` ou protocolo dedicado no mesmo listener); sidebar ganha
-  toggle + lista de selecoes na aba Chat; estado mantido no content script e
-  sincronizado por mensagem; CSS da sidebar para toggle/lista/badges; sem build e sem
-  dependencias.
-- Testes: unitarios para numeracao/formatacao/selector puro extraido se aplicavel;
-  harness CDP selecionando elementos reais por coordenadas (1, 2, 3), hover/Esc,
-  remocao/limpeza, navegacao limpando estado, password nao exposto, contexto do agente
-  com `selectedElements`; teste manual visual (destaque/badges/lista).
-- Fora do escopo v1: inspecao de variaveis JS do elemento, edicao direta pelo
-  inspector, selecao em iframes cross-origin e anotacoes persistentes entre sessoes.
 
 ## Fase 7 - Integracao com provedores externos e forte suporte a integracoes locais
 
@@ -322,9 +271,6 @@ Comportamento:
 
 - Fase 4 (opcional): servidor MCP local para agentes externos - ver secao propria acima;
   nao iniciada.
-- Fase 6 (feature pedida pelo usuario): modo de selecao de elementos/inspector com
-  selecao multipla enumerada e visivel ao agente - ver secao propria acima; nao
-  iniciada.
 - Fase 7 (feature pedida pelo usuario): integracao com provedores externos (OpenAI,
   Anthropic, Gemini, OpenAI-compatible; configuracao de API keys/baseURL/modelos,
   streaming/erros/seguranca), com forte suporte a integracoes locais (presets

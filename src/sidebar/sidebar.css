@@ -577,6 +577,111 @@
   background: var(--color-bg);
   flex-shrink: 0;
 }
+/* Picker de elementos */
+.element-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  flex-shrink: 0;
+}
+.element-picker-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.element-pick-toggle.is-active {
+  color: var(--color-warning);
+  border-color: var(--color-warning);
+  background: var(--color-warning-soft);
+}
+.element-pick-state {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-warning);
+}
+.element-pick-state[hidden],
+.element-pick-count[hidden],
+.element-pick-clear[hidden],
+.element-list[hidden] {
+  display: none !important;
+}
+.element-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 150px;
+  overflow-y: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+.element-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  transition: border-color var(--motion-fast) var(--ease),
+    background-color var(--motion-fast) var(--ease);
+}
+.element-row:hover {
+  border-color: var(--color-warning);
+  background: var(--color-warning-soft);
+}
+.element-row-number {
+  flex-shrink: 0;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #1b1205;
+  border-radius: 6px;
+  background: #f0883e;
+  color: #1b1205;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+.element-row-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.element-row-title {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.element-row-text {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.element-row-remove {
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+}
+.element-row-remove .icon {
+  width: 12px;
+  height: 12px;
+}
+
 .status-line {
   display: flex;
   align-items: center;

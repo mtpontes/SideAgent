@@ -56,7 +56,9 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
   `chats-view.js` (lista/historico e cabecalho da conversa), `agent.js` (loop de tool
   calls puro: sem DOM/chrome, testavel), `page.js` (injecao do content script,
   sendToPage, screenshot), `storage.js` (store multi-chat em storage.local).
-- `src/sidebar/` novos modulos: `tool-router.js` (page/userscript/skill/MCP),
+- `src/sidebar/` novos modulos: `chats-view.js` (lista/thread), `elements-view.js`
+  (barra/lista do picker), `dropdown.js` (selects custom), `tool-router.js`
+  (page/userscript/skill/MCP),
   `tool-capability.js` (cache/probe de tool calling por modelo), `skills-store.js`,
   `skills-view.js`, `skill-tools.js`, `mcp-tools.js`, `mcp-view.js`.
 - `src/background/mcp/` - `manager.js` (config MCP, conexoes HTTP/stdio, discovery,
@@ -67,7 +69,8 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
   no mundo USER_SCRIPT; ponto de extensao da fase 2).
 - `src/content/content.js` - script classico e autocontido (IIFE com guard
   `window.__aiSidebarInjected`): executa as acoes no DOM (get_page_context,
-  execute_script, click, type, extract_text).
+  execute_script, click, type, extract_text) e o picker de elementos (overlay em shadow
+  DOM, selecao multipla numerada, actions start/stop/remove/clear/highlight).
 - `src/providers/` - `index.js` (registry PROVIDERS; ordem define dropdown e default
   Basalt), `ollama.js` e `basalt.js` (adapters no contrato do ARCHITECTURE.md). Ollama:
   API nativa em `http://localhost:11434`. Basalt: API estilo Anthropic em
@@ -93,11 +96,12 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
 
 Definidas em `src/core/tools.js` (formato function-calling, usado pelo Ollama) e
 traduzidas para o formato Anthropic em `src/core/anthropic.js` (usado pelo Basalt):
-`get_page_context`, `execute_script`, `click`, `type`, `extract_text`, `screenshot` e as
+`get_page_context`, `execute_script`, `click`, `type`, `extract_text`, `screenshot`,
+`get_selected_elements` (elementos numerados do picker; tambem em `get_page_context`) e as
 tools de userscripts (`get_scripts`, `get_script`, `create_script`, `update_script`,
 `delete_script`, `toggle_script`, `check_update`, `apply_update`, `get_script_logs`),
-roteadas em `src/sidebar/userscript-tools.js` para `US_CMD`; mutacoes de userscript passam
-por confirmacao de alto risco (`confirmAction` em `agent.js`/`ui.js`).
+skills, MCP e helpers MCP, roteadas em `src/sidebar/tool-router.js`; mutacoes de
+userscript passam por confirmacao de alto risco (`confirmAction` em `agent.js`/`ui.js`).
 
 ## Persistencia do chat
 
@@ -121,6 +125,22 @@ por confirmacao de alto risco (`confirmAction` em `agent.js`/`ui.js`).
   de tela: Chat mantem thread/lista e o chat aberto; Scripts/Skills mantem modo e editor;
   MCP mantem lista/editor; `chrome.storage.local` nao exige permissao no manifest.
 
+## Picker de elementos (Fase 6)
+
+- Selecoes vivem em memoria no content script, por aba/documento (limpas ao navegar,
+  fechar a aba ou limpar manualmente); numeros estaveis (nao reutilizados ao remover; reset
+  ao limpar), limite de 50 (`MAX_SELECTED_ELEMENTS`).
+- Overlay em shadow DOM fechado (`__sideagent_picker_host`, `pointer-events: none`):
+  selecionados persistentes em laranja `#f0883e` com badge numerado preso ao elemento;
+  hover candidato em azul `#58a6ff` com tooltip; hover na lista da sidebar usa anel extra.
+- Content script envia `PICK_EVENT` via `chrome.runtime.sendMessage`; a sidebar escuta por
+  `currentTabId`. Barra/lista ficam acima do composer (`elements-view.js`).
+- `get_page_context` inclui `selectedElements` e `pickerActive`; tool dedicada
+  `get_selected_elements` retorna a lista completa. Texto/atributos sao dados
+  nao-confiaveis (mesmo rotulo anti-injection).
+- Iniciar o picker sincroniza o contexto com a aba ativa e forca refresh do contexto;
+  selecao encerra automaticamente ao enviar mensagem/trocar de aba.
+
 ## Testes
 
 - `npm test` roda `node --test` (Node 22, sem dependencias). Testes em `tests/`.
@@ -132,7 +152,8 @@ por confirmacao de alto risco (`confirmAction` em `agent.js`/`ui.js`).
 ## Seguranca (mitigacoes ja aplicadas - nao reverter sem discutir com o usuario)
 
 1. Valores de campos `password`/`type=password` ficam FORA do contexto enviado ao LLM
-   (`src/content/content.js`).
+   (`src/content/content.js`: texto interativo vazio, HTML sanitizado removendo `value`
+   de inputs password e snapshots do picker sem valor de campos de formulario).
 2. Conteudo da pagina e enviado rotulado como `[Dados nao-confiaveis da pagina...]`
    (`src/sidebar/main.js`) - texto de pagina nunca e tratado como instrucao.
 3. Regra de anti-injection no SYSTEM_PROMPT (`src/core/tools.js`): instrucoes encontradas

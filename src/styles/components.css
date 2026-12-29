@@ -582,7 +582,8 @@ input[type="file"]::file-selector-button:hover {
 .md-code::-webkit-scrollbar,
 .config-screen::-webkit-scrollbar,
 .chat-list::-webkit-scrollbar,
-.dropdown-menu::-webkit-scrollbar {
+.dropdown-menu::-webkit-scrollbar,
+.element-list::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
@@ -594,7 +595,8 @@ input[type="file"]::file-selector-button:hover {
 .md-code::-webkit-scrollbar-track,
 .config-screen::-webkit-scrollbar-track,
 .chat-list::-webkit-scrollbar-track,
-.dropdown-menu::-webkit-scrollbar-track {
+.dropdown-menu::-webkit-scrollbar-track,
+.element-list::-webkit-scrollbar-track {
   background: transparent;
 }
 #chat::-webkit-scrollbar-thumb,
@@ -605,7 +607,8 @@ input[type="file"]::file-selector-button:hover {
 .md-code::-webkit-scrollbar-thumb,
 .config-screen::-webkit-scrollbar-thumb,
 .chat-list::-webkit-scrollbar-thumb,
-.dropdown-menu::-webkit-scrollbar-thumb {
+.dropdown-menu::-webkit-scrollbar-thumb,
+.element-list::-webkit-scrollbar-thumb {
   background: var(--color-border-strong);
   border-radius: 3px;
 }

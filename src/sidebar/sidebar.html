@@ -131,6 +131,23 @@
           <div id="chat" aria-live="polite"></div>
 
           <div id="input-area">
+            <div id="element-picker" class="element-picker">
+              <div class="element-picker-bar">
+                <button id="element-pick-toggle" class="btn-secondary btn-small element-pick-toggle" type="button" aria-pressed="false" title="Selecionar elementos na pagina">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z"></path>
+                    <path d="M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z"></path>
+                    <path d="M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"></path>
+                  </svg>
+                  <span id="element-pick-label">Selecionar elementos</span>
+                </button>
+                <span id="element-pick-state" class="element-pick-state" hidden>Escolhendo... (Esc para sair)</span>
+                <span id="element-pick-count" class="badge badge-muted" hidden></span>
+                <span class="flex-spacer"></span>
+                <button id="element-pick-clear" class="btn-ghost btn-small" type="button" hidden>Limpar</button>
+              </div>
+              <div id="element-list" class="element-list" hidden></div>
+            </div>
             <div id="status-line" class="status-line" hidden>
               <span id="typing-dots" class="typing-dots" aria-hidden="true" hidden><span></span><span></span><span></span></span>
               <span id="status-text" role="status" aria-live="polite"></span>

@@ -9,6 +9,9 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 - **Tool calls nativas**: clique, digitar, extrair texto, screenshot e script customizado
 - **Modelos dinamicos**: lista automaticamente os modelos disponiveis em cada provider
 - **Contexto de pagina**: o agente ve automaticamente a pagina onde esta
+- **Selecao de elementos**: modo inspetor na pagina com destaque persistente, badges
+  numerados, hover/tooltip, lista na sidebar (remover/limpar/hover destaca) e acesso do
+  agente por `get_selected_elements`/`selectedElements` para referenciar "elemento N"
 - **Navegacao por rail**: painel lateral fixo com telas Chat, Scripts, Skills, MCP e Config
 - **Multiplos chats**: historico de conversas com lista, busca, fixar, arquivar, duplicar,
   renomear, excluir, exportar/importar JSON e migracao do historico antigo; cada chat tem
@@ -68,6 +71,8 @@ O agente pode usar as seguintes ferramentas:
 - **type({selector, text, submit})**: Digita em um campo de input
 - **extract_text({selector})**: Extrai texto de um elemento
 - **screenshot()**: Captura screenshot da aba visivel
+- **get_selected_elements()**: Retorna os elementos selecionados pelo usuario na pagina,
+  numerados, com seletor CSS e atributos (dados nao-confiaveis da pagina)
 
 ## Exemplos de uso
 

@@ -27,6 +27,8 @@ import { initSkillsView, refreshSkillsView } from './skills-view.js';
 import { initMcpView, refreshMcpView } from './mcp-view.js';
 import * as chatsView from './chats-view.js';
 import { initDropdowns } from './dropdown.js';
+import * as elementsView from './elements-view.js';
+import { normalizeSelections } from '../core/element-selection.js';
 import { initTheme } from '../shared/theme.js';
 import { MSG, PAGE_CONTEXT_PREFIX, LIMITS } from '../shared/constants.js';
 import { TOOLS, SYSTEM_PROMPT } from '../core/tools.js';
@@ -55,6 +57,8 @@ let autoExecuteScripts = false;
 let autoSaveScripts = false;
 let autoRefreshTimer = null;
 let lastContextSignature = '';
+let pickerActive = false;
+let selectedElements = [];
 let probeInFlight = null;
 let probeInFlightKey = '';
 
@@ -349,6 +353,118 @@ async function handleExternalChatChange({ activeChatId: nextActiveId, entries })
   }
 }
 
+// --- Picker de elementos ---
+
+function applyPickerState(active, selections) {
+  pickerActive = Boolean(active);
+  selectedElements = normalizeSelections(selections);
+  elementsView.setPickerState(pickerActive, selectedElements);
+}
+
+async function syncPickerFromPage(tabId = currentTabId) {
+  if (!tabId) { applyPickerState(false, []); return; }
+  try {
+    const res = await sendToPage(tabId, 'get_selected_elements');
+    if (tabId !== currentTabId) return;
+    if (res?.success) applyPickerState(Boolean(res.active), res.selections || []);
+    else applyPickerState(false, []);
+  } catch {
+    if (tabId === currentTabId) applyPickerState(false, []);
+  }
+}
+
+async function toggleElementPicker() {
+  if (isProcessing) {
+    ui.setStatus('Aguarde a resposta atual terminar para selecionar elementos');
+    setTimeout(() => ui.setStatus('Pronto'), 2500);
+    return;
+  }
+  if (pickerActive) {
+    try {
+      const res = await sendToPage(currentTabId, 'stop_element_pick');
+      applyPickerState(false, res?.selections || selectedElements);
+    } catch {
+      applyPickerState(false, selectedElements);
+    }
+    ui.setStatus('Selecao encerrada');
+    setTimeout(() => ui.setStatus('Pronto'), 1500);
+    return;
+  }
+
+  const tab = await updateActiveTab();
+  if (!tab) {
+    ui.setStatus('Nenhuma aba ativa para selecionar elementos');
+    setTimeout(() => ui.setStatus('Pronto'), 2500);
+    return;
+  }
+  try {
+    // acao explicita do usuario: garante que o contexto do agente e o da pagina visivel
+    await refreshPageContext({ silent: true, force: true });
+    const res = await sendToPage(currentTabId, 'start_element_pick');
+    if (!res?.success) throw new Error(res?.error || 'Falha ao iniciar selecao');
+    applyPickerState(true, res.selections || []);
+    ui.setStatus('Selecione elementos na pagina (Esc para sair)');
+    setTimeout(() => ui.setStatus('Pronto'), 2500);
+  } catch {
+    applyPickerState(false, selectedElements);
+    ui.setStatus('Nao foi possivel selecionar elementos nesta pagina');
+    setTimeout(() => ui.setStatus('Pronto'), 2500);
+  }
+}
+
+async function removeSelectedElement(number) {
+  if (!currentTabId) return;
+  try {
+    const res = await sendToPage(currentTabId, 'remove_selected_element', { number });
+    if (res?.success) {
+      applyPickerState(res.active, res.selections || []);
+      if (autoRefreshEnabled) scheduleAutoRefresh(150);
+    }
+  } catch { /* ignore */ }
+}
+
+async function clearSelectedElements() {
+  if (!currentTabId) return;
+  try {
+    const res = await sendToPage(currentTabId, 'clear_selected_elements');
+    if (res?.success) {
+      applyPickerState(res.active, res.selections || []);
+      if (autoRefreshEnabled) scheduleAutoRefresh(150);
+    }
+  } catch { /* ignore */ }
+}
+
+async function highlightSelectedElement(number) {
+  if (!currentTabId) return;
+  try {
+    await sendToPage(currentTabId, 'highlight_selected_element', {
+      number: number == null ? 0 : number,
+      highlight: number != null,
+    });
+  } catch { /* ignore */ }
+}
+
+function onPickEvent(msg, sender) {
+  if (!msg || msg.type !== MSG.PICK_EVENT) return;
+  if (sender?.tab?.id != null && currentTabId != null && sender.tab.id !== currentTabId) return;
+  if (msg.action === 'selected') {
+    applyPickerState(true, msg.selections || []);
+    const number = msg.selection?.number;
+    if (number != null) {
+      ui.setStatus(`Elemento ${number} selecionado`);
+      setTimeout(() => ui.setStatus('Pronto'), 1500);
+    }
+    if (autoRefreshEnabled) scheduleAutoRefresh(200);
+  } else if (msg.action === 'pick_stopped') {
+    applyPickerState(false, msg.selections || []);
+    ui.setStatus('Selecao encerrada');
+    setTimeout(() => ui.setStatus('Pronto'), 1500);
+  } else if (msg.action === 'limit_reached') {
+    ui.setStatus(`Limite de ${msg.limit || LIMITS.MAX_SELECTED_ELEMENTS} elementos selecionados`);
+    setTimeout(() => ui.setStatus('Pronto'), 2500);
+  }
+}
+
 // --- Pagina atual / indicador ---
 
 function hostOf(url) {
@@ -374,6 +490,13 @@ async function getActiveTab() {
 async function updateActiveTab() {
   const tab = await getActiveTab();
   if (!tab) return null;
+  const previousTabId = currentTabId;
+  if (previousTabId && previousTabId !== tab.id) {
+    if (pickerActive) {
+      try { await sendToPage(previousTabId, 'stop_element_pick'); } catch { /* ignore */ }
+    }
+    applyPickerState(false, []);
+  }
   currentTabId = tab.id;
   setPageIndicator(tab.title, tab.url);
   return tab;
@@ -412,6 +535,9 @@ async function refreshPageContext({ silent = false, force = false } = {}) {
     const ctx = await sendToPage(currentTabId, 'get_page_context');
     if (!ctx || activeChatId !== chatId) return null;
     if (ctx.title || ctx.url) setPageIndicator(ctx.title, ctx.url);
+    if (Array.isArray(ctx.selectedElements) || typeof ctx.pickerActive === 'boolean') {
+      applyPickerState(Boolean(ctx.pickerActive), ctx.selectedElements || []);
+    }
     if (force) lastContextSignature = '';
     if (replacePageContext(ctx)) await persistActiveChat(chatId, conversationHistory);
     if (!silent) {
@@ -730,11 +856,21 @@ function formatConfirmMessage(tc, parsedArgs, mcpToolInfo = {}) {
 async function processUserMessage(userText) {
   ui.setProcessing(true);
   chatsView.setBusy(true);
+  elementsView.setBusy(true);
   ui.setStatus('Pensando...');
 
   const turnChatId = activeChatId;
   try {
     if (!turnChatId) throw new Error('Nenhum chat ativo');
+
+    if (pickerActive) {
+      try {
+        const res = await sendToPage(currentTabId, 'stop_element_pick');
+        applyPickerState(false, res?.selections || selectedElements);
+      } catch {
+        applyPickerState(false, selectedElements);
+      }
+    }
 
     // com auto refresh ligado, garante contexto atual antes de enviar o turno;
     // desligado, mantem o contexto da aba em que ele foi atualizado pela ultima vez
@@ -801,6 +937,7 @@ async function processUserMessage(userText) {
   } finally {
     ui.setProcessing(false);
     chatsView.setBusy(false);
+    elementsView.setBusy(false);
     ui.setStatus('Pronto');
   }
 }
@@ -874,10 +1011,21 @@ chrome.tabs.onActivated.addListener(async () => {
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (tabId !== currentTabId) return;
+  if (changeInfo.url || changeInfo.status === 'loading') {
+    if (pickerActive || selectedElements.length) {
+      sendToPage(tabId, 'stop_element_pick').catch(() => {});
+      sendToPage(tabId, 'clear_selected_elements').catch(() => {});
+    }
+    applyPickerState(false, []);
+  }
   if (autoRefreshEnabled && (changeInfo.title || changeInfo.url)) {
     setPageIndicator(tab.title || changeInfo.title, tab.url || changeInfo.url);
   }
   if (changeInfo.url || changeInfo.status === 'complete') scheduleAutoRefresh();
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === currentTabId) applyPickerState(false, []);
 });
 
 // --- Tema / Navegacao / Scripts / Chats ---
@@ -903,6 +1051,13 @@ chatsView.initChatsView({
   onFilterChange: () => { void refreshChatList(); },
 });
 
+elementsView.initElementsView({
+  onToggle: () => { void toggleElementPicker(); },
+  onRemove: (number) => { void removeSelectedElement(number); },
+  onClear: () => { void clearSelectedElements(); },
+  onHover: (number) => { void highlightSelectedElement(number); },
+});
+
 // Rail: trocar de tela nao reseta a subview/estado interno de cada modulo.
 els.navChat.addEventListener('click', () => ui.switchScreen('chat'));
 els.navScripts.addEventListener('click', () => {
@@ -925,6 +1080,7 @@ async function init() {
   try {
     ui.populateProviders(Object.values(PROVIDERS));
     await initSettings();
+    chrome.runtime.onMessage.addListener(onPickEvent);
     const { activeChat: initialChat } = await initializeChatStore();
     setActiveChatState(initialChat);
     renderActiveChat();
@@ -934,6 +1090,7 @@ async function init() {
     await syncCapabilityStatus();
     ui.setStatus('Pronto');
     await updateActiveTab();
+    await syncPickerFromPage();
 
     if (!currentModel) {
       const provider = getProvider(els.providerSelect.value);

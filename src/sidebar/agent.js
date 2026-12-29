@@ -143,7 +143,7 @@ export async function runAgentLoop({
             // ponytail: trunca resultados grandes — get_page_context em paginas
             // complexas pode ter 50k+ tokens, explodindo o contexto do modelo
             const content = JSON.stringify(result);
-            const limit = name === 'get_script' || name === 'get_script_logs' || isExtendedToolName(name)
+            const limit = name === 'get_script' || name === 'get_script_logs' || name === 'get_selected_elements' || isExtendedToolName(name)
               ? LIMITS.MAX_SCRIPT_RESULT_CHARS + 2000
               : LIMITS.MAX_TOOL_RESULT_CHARS;
             const truncated = content.length > limit

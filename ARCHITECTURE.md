@@ -38,6 +38,7 @@ src/
     anthropic.js               toAnthropicTools / toAnthropicMessages / fromAnthropicResponse
     history.js                 sanitizeHistory / trimHistory
     chats.js                   titulos, preview, ordenacao/busca, indice, export/import
+    element-selection.js       normalizacao/rotulo/limites de elementos selecionados
     markdown.js                parser minimo para mensagens do agente
   providers/
     index.js                   PROVIDERS (registry) + getProvider; ordem = ordem na UI
@@ -48,6 +49,7 @@ src/
     main.js                    entry: estado, eventos, init, orquestracao
     ui.js                      refs DOM + render (mensagens, status, selects, modal)
     chats-view.js              lista/historico de chats e cabecalho da conversa
+    elements-view.js           barra/lista de elementos selecionados (picker)
     agent.js                   loop de tool calls (provider-agnostic, testavel)
     page.js                    injecao do content script, sendToPage, screenshot, tool call
     storage.js                 store multi-chat em chrome.storage.local + migracao
@@ -55,7 +57,7 @@ src/
     index.js                   entry do service worker: configureWorld, onClicked, roteador
     exec-script.js             execInPage via chrome.userScripts (ponto de extensao da fase 2)
   content/
-    content.js                 acoes no DOM (get_page_context, execute_script, click, type, extract_text)
+    content.js                 acoes no DOM + picker de elementos (overlay/acoes/selectedElements)
 tests/
   anthropic.test.js
   history.test.js
@@ -196,6 +198,8 @@ content/execute_script
 
 ### Storage e limites
 
+- `MSG.PICK_EVENT` e emitido pelo content script apos selecao/limite/stop do picker e
+  ouvido pela sidebar via `chrome.runtime.onMessage` (o background ignora).
 - `STORAGE_KEYS.CHAT_INDEX = 'chat:index'`; `STORAGE_KEYS.CHAT_HISTORY = 'chatHistory'`
   (legado, migrado para "Conversa").
 - `LIMITS`: `MAX_ITERATIONS=50`, `MAX_TOOL_RESULT_CHARS=3000`, `MAX_SAVED_MESSAGES=100`,
@@ -225,6 +229,39 @@ content/execute_script
   `sidebar/main.js`/`page.js` ou no background, conforme a acao.
 - Permissoes novas (downloads, notifications, offscreen etc.) entram no manifest apenas
   quando a feature correspondente for implementada.
+
+## Picker de elementos (Fase 6)
+
+- Estado de selecao no content script (memoria, por documento/aba): `selections` com
+  `{ number, selector, el, fallback }`; numeros sequenciais estaveis (nao reutilizados ao
+  remover; resetam ao limpar), limite `LIMITS.MAX_SELECTED_ELEMENTS = 50`.
+- Overlay em shadow DOM fechado no host reservado `__sideagent_picker_host`, com
+  `pointer-events: none` e z-index maximo. Selecionados persistentes (laranja `#f0883e`,
+  borda/fundo/anel + badge numerado no canto do elemento); hover candidato (azul
+  `#58a6ff` + tooltip `tag#id.classes`); hover na lista (anel/brilho extra). Posicoes
+  atualizadas em scroll/resize/RAF + ResizeObserver dos selecionados; badges sao ocultados
+  se o elemento sair da viewport/for desconectado.
+- Captura em fase de captura (`pointerdown` seleciona, demais eventos de mouse/click sao
+  bloqueados com preventDefault/stopImmediatePropagation); `Esc` encerra o modo via
+  `stopPicker(true)` e notifica a sidebar; clicar em elemento ja selecionado nao duplica.
+- Selector unico evoluido em `buildSelector`: id -> name -> data-testid/aria-label -> caminho
+  com `nth-of-type`/classes escapadas, validando unicidade via `querySelectorAll`.
+- Snapshot: `number`, `ref` (`sel_N`), `selector`, `tag`, `id`, `classes`, `text` (max 160,
+  vazio para campos de formulario/password/contenteditable), `role`, `ariaLabel`,
+  `placeholder`, `href`, `name`, `type`, `attributes` relevantes, `visible`, `rect`.
+  `value` nunca e capturado; HTML do contexto tambem remove `value` de inputs password.
+- Actions do content: `start_element_pick`, `stop_element_pick`, `get_selected_elements`,
+  `remove_selected_element`, `clear_selected_elements`, `highlight_selected_element`.
+  `get_page_context` inclui `pickerActive` e `selectedElements` antes de `html/textContent`.
+- Sidebar: `main.js` guarda `pickerActive`/`selectedElements`, sincroniza via
+  `refreshPageContext`/`syncPickerFromPage`, escuta `PICK_EVENT` e bloqueia inicio durante
+  `isProcessing`; iniciar picker sincroniza a aba ativa e forca refresh do contexto.
+  Navegacao (`tabs.onUpdated` loading/url) e `tabs.onRemoved` limpam estado local.
+- UI: `elements-view.js` + `#element-picker` acima do composer (botao toggle, contador,
+  estado "Escolhendo...", lista numerada com hover/remover/limpar).
+- Agente: tool `get_selected_elements` (page tool, sem confirmacao) + regra no
+  `SYSTEM_PROMPT`; resultado nao e truncado no limite comum (12k); dados do elemento sao
+  nao-confiaveis (anti-injection).
 
 ## Regras para novas features
 
