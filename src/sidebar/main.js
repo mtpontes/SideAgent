@@ -193,7 +193,10 @@ async function initSettings() {
       ? 'Atualizacao automatica de contexto ativada'
       : 'Atualizacao automatica de contexto desativada');
     setTimeout(() => ui.setStatus('Pronto'), 1500);
-    if (autoRefreshEnabled) scheduleAutoRefresh(0);
+    if (autoRefreshEnabled) {
+      await updateActiveTab();
+      scheduleAutoRefresh(0);
+    }
   });
   try {
     const data = await chrome.storage.local.get(AUTO_REFRESH_KEY);
@@ -262,9 +265,14 @@ async function processUserMessage(userText) {
   ui.setProcessing(true);
   ui.setStatus('Pensando...');
 
-  await updateActiveTab();
-  // com auto refresh ligado, garante contexto atual antes de enviar o turno
-  if (autoRefreshEnabled) await refreshPageContext({ silent: true });
+  // com auto refresh ligado, garante contexto atual antes de enviar o turno;
+  // desligado, mantem o contexto da aba em que ele foi atualizado pela ultima vez
+  if (autoRefreshEnabled) {
+    await updateActiveTab();
+    await refreshPageContext({ silent: true });
+  } else if (!currentTabId) {
+    await updateActiveTab();
+  }
 
   conversationHistory.push({ role: 'user', content: userText });
   // ponytail: salva ja na entrada — se a extensao recarregar no meio do loop
@@ -352,15 +360,17 @@ els.refreshBtn.addEventListener('click', async () => {
   await refreshPageContext({ silent: false, force: true });
 });
 
-// Indicador de pagina em tempo real (troca de aba/atualizacao de titulo/url)
+// Indicador de pagina em tempo real (troca de aba/atualizacao de titulo/url).
+// Com auto refresh desligado o indicador segue a aba de contexto do agente.
 chrome.tabs.onActivated.addListener(async () => {
+  if (!autoRefreshEnabled) return;
   const tab = await updateActiveTab();
   if (tab) scheduleAutoRefresh();
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (tabId !== currentTabId) return;
-  if (changeInfo.title || changeInfo.url) {
+  if (autoRefreshEnabled && (changeInfo.title || changeInfo.url)) {
     setPageIndicator(tab.title || changeInfo.title, tab.url || changeInfo.url);
   }
   if (changeInfo.url || changeInfo.status === 'complete') scheduleAutoRefresh();
