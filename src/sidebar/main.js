@@ -7,6 +7,7 @@ import { sendToPage, executeToolCall } from './page.js';
 import { runAgentLoop } from './agent.js';
 import { initScriptsView, refreshScriptsView } from './scripts-view.js';
 import { initTheme } from '../shared/theme.js';
+import { MSG } from '../shared/constants.js';
 import * as ui from './ui.js';
 
 const els = ui.els;
@@ -201,6 +202,27 @@ async function initSettings() {
     autoRefreshEnabled = true;
   }
   els.autoRefreshInput.checked = autoRefreshEnabled;
+  if (els.autoInterceptInput) {
+    els.autoInterceptInput.addEventListener('change', async () => {
+      const want = els.autoInterceptInput.checked;
+      try {
+        const res = await chrome.runtime.sendMessage({ type: MSG.US_CMD, action: 'setAutoIntercept', enabled: want });
+        if (!res || res.ok === false) throw new Error(res?.error || 'Sem resposta do background');
+        els.autoInterceptInput.checked = res.enabled !== false;
+        ui.setStatus(res.enabled !== false ? 'Interceptacao de .user.js ativada' : 'Interceptacao de .user.js desativada');
+      } catch {
+        els.autoInterceptInput.checked = !want;
+        ui.setStatus('Erro ao alterar interceptacao');
+      }
+      setTimeout(() => ui.setStatus('Pronto'), 1500);
+    });
+    try {
+      const res = await chrome.runtime.sendMessage({ type: MSG.US_CMD, action: 'getAutoIntercept' });
+      els.autoInterceptInput.checked = res?.ok === false || !res ? true : res.enabled !== false;
+    } catch {
+      els.autoInterceptInput.checked = true;
+    }
+  }
 }
 
 // --- Loop da conversa ---

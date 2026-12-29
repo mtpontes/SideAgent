@@ -11,7 +11,6 @@ const state = {
   scripts: [],
   available: true,
   registry: null,
-  autoIntercept: true,
   banner: '',
   bannerError: false,
   selected: null,
@@ -27,7 +26,6 @@ let toolbar;
 let bannerEl;
 let contentEl;
 let menuEl;
-let autoInterceptInput;
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -100,8 +98,6 @@ async function loadScripts() {
   state.scripts = res.scripts || [];
   state.available = res.available !== false;
   state.registry = res.registry || null;
-  state.autoIntercept = res.autoIntercept !== false;
-  if (autoInterceptInput) autoInterceptInput.checked = state.autoIntercept;
 }
 
 async function loadMenuCommands() {
@@ -190,8 +186,8 @@ function renderList() {
   if (!state.scripts.length) {
     contentEl.appendChild(el('div', { class: 'empty-state' },
       icon('download'),
-      el('div', { class: 'section-title', text: 'Nenhum userscript instalado' }),
-      el('div', { class: 'muted', text: 'Clique em Instalar para adicionar um script por URL, arquivo ou codigo.' }),
+      el('div', { class: 'section-title', text: 'Nenhum userscript criado' }),
+      el('div', { class: 'muted', text: 'Clique em Criar para adicionar um script por URL, arquivo ou codigo.' }),
     ));
     return;
   }
@@ -224,17 +220,17 @@ function renderList() {
     const actions = el('div', { class: 'script-actions' },
       el('button', { class: 'btn-secondary btn-small', onclick: () => openEditor(s.id) }, icon('edit'), 'Editar'),
       el('button', {
-        class: 'btn-danger-ghost btn-small',
+        class: 'btn-secondary btn-small',
         onclick: async () => {
           const ok = await confirmDialog({
-            title: 'Remover script',
-            message: `Remover "${s.name || s.id}"? Os valores GM deste script tambem serao apagados.`,
-            confirmText: 'Remover',
+            title: 'Excluir script',
+            message: `Excluir "${s.name || s.id}"? Os valores GM deste script tambem serao apagados.`,
+            confirmText: 'Excluir',
           });
           if (!ok) return;
           try {
             await usCmd('delete', { id: s.id });
-            setBanner('Script removido.');
+            setBanner('Script excluido.');
             await loadScripts();
             await loadMenuCommands();
           } catch (err) {
@@ -242,7 +238,7 @@ function renderList() {
           }
           render();
         },
-      }, icon('trash'), 'Remover'),
+      }, icon('trash'), 'Excluir'),
     );
     if (s.pendingUpdate) {
       actions.appendChild(el('button', {
@@ -367,7 +363,6 @@ function renderEditor() {
   contentEl.append(
     el('div', { class: 'scripts-toolbar' },
       el('button', { class: 'btn-ghost btn-small', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }, icon('arrowLeft'), 'Voltar'),
-      el('h2', { class: 'view-title', text: 'Editar script' }),
       el('span', { class: 'flex-spacer' }),
       el('button', { class: 'btn-primary btn-small', onclick: save }, icon('save'), 'Salvar'),
     ),
@@ -449,21 +444,21 @@ function renderInstall() {
   const install = async () => {
     const info = parsePreview(state.installSource);
     if (info.parsed.errors.length || !info.parsed.meta) {
-      setBanner('Metadata invalida; corrija os erros antes de instalar.', true);
+      setBanner('Metadata invalida; corrija os erros antes de criar.', true);
       render();
       return;
     }
     const ok = await confirmDialog({
-      title: 'Instalar userscript',
-      message: `Instalar "${info.parsed.meta.name}"?\n\n${info.text}\n\nO script executara codigo arbitrario nas paginas que casarem com os padroes.`,
-      confirmText: 'Instalar',
+      title: 'Criar userscript',
+      message: `Criar "${info.parsed.meta.name}"?\n\n${info.text}\n\nO script executara codigo arbitrario nas paginas que casarem com os padroes.`,
+      confirmText: 'Criar',
     });
     if (!ok) return;
-    setBanner('Instalando e baixando dependencias...');
+    setBanner('Criando e baixando dependencias...');
     render();
     try {
       const res = await usCmd('install', { source: state.installSource, url: state.installUrl });
-      setBanner(res.updated ? 'Script existente atualizado.' : 'Script instalado.');
+      setBanner(res.updated ? 'Script existente atualizado.' : 'Script criado.');
       await loadScripts();
       await loadMenuCommands();
       state.mode = 'list';
@@ -489,12 +484,12 @@ function renderInstall() {
   contentEl.append(
     el('div', { class: 'scripts-toolbar' },
       el('button', { class: 'btn-ghost btn-small', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }, icon('arrowLeft'), 'Voltar'),
-      el('h2', { class: 'view-title', text: 'Instalar userscript' }),
+      el('h2', { class: 'view-title', text: 'Criar userscript' }),
       el('span', { class: 'flex-spacer' }),
-      el('button', { class: 'btn-primary btn-small', onclick: install }, icon('download'), 'Instalar'),
+      el('button', { class: 'btn-primary btn-small', onclick: install }, icon('plus'), 'Criar'),
     ),
     el('div', { class: 'script-card' },
-      el('div', { class: 'field-label', text: 'Instalar por URL' }),
+      el('div', { class: 'field-label', text: 'Criar por URL' }),
       el('div', { class: 'scripts-toolbar' }, urlInput, el('button', { class: 'btn-secondary btn-small', onclick: download }, icon('download'), 'Baixar')),
       el('div', { class: 'field-label', text: 'Arquivo .user.js' }),
       fileInput,
@@ -511,7 +506,7 @@ export function initScriptsView() {
   if (!root) return;
   root.innerHTML = '';
   toolbar = el('div', { class: 'scripts-toolbar' },
-    el('button', { class: 'btn-primary', onclick: openInstall }, icon('plus'), 'Instalar'),
+    el('button', { class: 'btn-primary', onclick: openInstall }, icon('plus'), 'Criar'),
     el('button', {
       class: 'btn-secondary',
       onclick: async () => { await refresh(); },
@@ -539,29 +534,9 @@ export function initScriptsView() {
       },
     }, icon('download'), 'Checar updates'),
   );
-  autoInterceptInput = el('input', {
-    type: 'checkbox',
-    class: 'switch-input',
-    checked: state.autoIntercept,
-    'aria-label': 'Interceptar .user.js',
-    onchange: async (e) => {
-      const want = e.target.checked;
-      try {
-        const res = await usCmd('setAutoIntercept', { enabled: want });
-        state.autoIntercept = res.enabled !== false;
-        setBanner(state.autoIntercept ? 'Interceptacao de .user.js ativada.' : 'Interceptacao de .user.js desativada.');
-      } catch (err) {
-        state.autoIntercept = !want;
-        e.target.checked = state.autoIntercept;
-        setBanner(String(err.message || err), true);
-      }
-      render();
-    },
-  });
-  toolbar.append(el('label', { class: 'muted switch-label' }, autoInterceptInput, el('span', { text: 'Interceptar .user.js' })));
   bannerEl = el('div', {});
   menuEl = el('div', {});
-  contentEl = el('div', {});
+  contentEl = el('div', { class: 'scripts-content' });
   root.append(toolbar, bannerEl, menuEl, contentEl);
   render();
 }

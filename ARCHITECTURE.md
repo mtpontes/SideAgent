@@ -259,7 +259,7 @@ quando concedido, info `{oldURL,newURL}` tambem em `event.oldURL/newURL` e `deta
 `GM_audio`/`GM.audio` (setMute/getState/addStateChangeListener/removeStateChangeListener
 via `chrome.tabs` + `tabs.onUpdated`, estado `{isMuted, muteReason?, isAudible}`); e
 interceptacao automatica de `.user.js` (`webNavigation.onBeforeNavigate` redireciona para
-`src/install/install.html?url=...`, com toggle "Interceptar .user.js" na aba Scripts;
+`src/install/install.html?url=...`, com toggle "Interceptar .user.js" nas Configuracoes (header);
 coexiste com Tampermonkey mas ambos podem tentar interceptar a mesma navegacao). Restam
 fora do escopo documentado: `GM_cookie`, `GM_getTab`/`GM_saveTab`/`GM_getTabs`,
 `GM_webRequest`, `GM_mcp`, menu nativo de contexto.
@@ -548,7 +548,7 @@ globalThis.__sideagentTransport = {
   `src/background/userscripts/install-intercept.js` + pagina `src/install/install.html/js/css`:
   `webNavigation.onBeforeNavigate` (frame principal, http/https, pathname `*.user.js`)
   redireciona a aba para a pagina interna de confirmacao/instalacao. Toggle
-  "Interceptar .user.js" na aba Scripts (`US_CMD getAutoIntercept/setAutoIntercept`,
+  "Interceptar .user.js" nas Configuracoes (`US_CMD getAutoIntercept/setAutoIntercept`,
   chave `us:autoIntercept`, default ligado). Coexistencia: Chrome nao coordena dois
   gerenciadores; Tampermonkey e SideAgent podem ambos interceptar a mesma navegacao
   (corrida/duas telas) e executar scripts independentes - desligue a interceptacao em um

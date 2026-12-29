@@ -14,6 +14,7 @@ export const els = {
   settingsPanel: document.getElementById('settings-panel'),
   settingsClose: document.getElementById('settings-close'),
   autoRefreshInput: document.getElementById('auto-refresh'),
+  autoInterceptInput: document.getElementById('auto-intercept'),
   statusLine: document.getElementById('status-line'),
   typingDots: document.getElementById('typing-dots'),
   tabChat: document.getElementById('tab-chat'),
