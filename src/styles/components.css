@@ -520,7 +520,8 @@ input[type="file"]::file-selector-button:hover {
 #scripts-root::-webkit-scrollbar,
 .preview-box::-webkit-scrollbar,
 .code-editor::-webkit-scrollbar,
-.modal-message::-webkit-scrollbar {
+.modal-message::-webkit-scrollbar,
+.md-code::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
@@ -528,14 +529,16 @@ input[type="file"]::file-selector-button:hover {
 #scripts-root::-webkit-scrollbar-track,
 .preview-box::-webkit-scrollbar-track,
 .code-editor::-webkit-scrollbar-track,
-.modal-message::-webkit-scrollbar-track {
+.modal-message::-webkit-scrollbar-track,
+.md-code::-webkit-scrollbar-track {
   background: transparent;
 }
 #chat::-webkit-scrollbar-thumb,
 #scripts-root::-webkit-scrollbar-thumb,
 .preview-box::-webkit-scrollbar-thumb,
 .code-editor::-webkit-scrollbar-thumb,
-.modal-message::-webkit-scrollbar-thumb {
+.modal-message::-webkit-scrollbar-thumb,
+.md-code::-webkit-scrollbar-thumb {
   background: var(--color-border-strong);
   border-radius: 3px;
 }

@@ -1,4 +1,6 @@
 // Helpers de UI da sidebar (DOM direto, sem framework).
+import { parseMarkdown, parseInline } from '../core/markdown.js';
+
 export const els = {
   chat: document.getElementById('chat'),
   input: document.getElementById('user-input'),
@@ -27,10 +29,46 @@ export const els = {
 
 let activeConfirm = null;
 
+function appendInline(parent, text) {
+  for (const token of parseInline(text)) {
+    if (token.type === 'code') {
+      const code = document.createElement('code');
+      code.className = 'md-inline-code';
+      code.textContent = token.text;
+      parent.appendChild(code);
+    } else if (token.type === 'strong') {
+      const strong = document.createElement('strong');
+      appendInline(strong, token.text);
+      parent.appendChild(strong);
+    } else {
+      parent.appendChild(document.createTextNode(token.text));
+    }
+  }
+}
+
+function renderAgentContent(container, content) {
+  for (const block of parseMarkdown(content)) {
+    if (block.type === 'code') {
+      const pre = document.createElement('pre');
+      pre.className = 'md-code';
+      const code = document.createElement('code');
+      code.textContent = block.code;
+      pre.appendChild(code);
+      container.appendChild(pre);
+    } else {
+      const div = document.createElement('div');
+      div.className = 'md-text';
+      appendInline(div, block.text);
+      container.appendChild(div);
+    }
+  }
+}
+
 export function addMessage(role, content, extra) {
   const div = document.createElement('div');
   div.className = `message ${role}`;
-  div.textContent = content;
+  if (role === 'agent') renderAgentContent(div, content);
+  else div.textContent = content;
 
   if (role === 'agent' && extra?.screenshot) {
     const img = document.createElement('img');

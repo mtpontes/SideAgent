@@ -101,7 +101,8 @@ Contraste conferido (texto/fundo, texto/surface, texto/raised >= 4.5:1; accent/o
   `.connection-dot` (`.is-online`/`.is-offline`), `.settings-panel`/`.settings-row`
   (aberto pelo icone de engrenagem ao lado do refresh; tema + toggle de contexto
   automatico `ui:autoRefreshContext`).
-- Chat/status: sem rotulos de remetente nas mensagens; `.status-line` + `.typing-dots`
+- Chat/status: mensagens do agente renderizam markdown minimo (blocos de codigo cercados,
+  `.md-inline-code` e `strong` via `src/core/markdown.js`); sem rotulos de remetente; `.status-line` + `.typing-dots`
   acima do composer (oculto quando `Pronto`; animado em `Pensando/Parando/Carregando`);
   indicador de pagina no header atualiza via `chrome.tabs.onActivated/onUpdated`.
 - Modal: `.modal-overlay` (`.hidden`), `.modal-box`, `.modal-title`, `.modal-message`,
