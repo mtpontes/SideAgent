@@ -26,6 +26,7 @@ import { initScriptsView, refreshScriptsView } from './scripts-view.js';
 import { initSkillsView, refreshSkillsView } from './skills-view.js';
 import { initMcpView, refreshMcpView } from './mcp-view.js';
 import * as chatsView from './chats-view.js';
+import { initDropdowns } from './dropdown.js';
 import { initTheme } from '../shared/theme.js';
 import { MSG, PAGE_CONTEXT_PREFIX, LIMITS } from '../shared/constants.js';
 import { TOOLS, SYSTEM_PROMPT } from '../core/tools.js';
@@ -882,6 +883,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 // --- Tema / Navegacao / Scripts / Chats ---
 
 initTheme(els.themeSelect).catch(() => {});
+initDropdowns();
 initScriptsView();
 initSkillsView();
 initMcpView();

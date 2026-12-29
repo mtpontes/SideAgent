@@ -196,6 +196,100 @@
   color: var(--color-text);
 }
 
+/* Dropdown custom (substitui a parte visual do select nativo) */
+.dropdown {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+}
+.dropdown-native {
+  display: none !important;
+}
+.dropdown-trigger.select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.dropdown-trigger[aria-expanded="true"] {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
+  background-color: var(--color-surface);
+}
+.dropdown-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dropdown-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.dropdown-menu {
+  position: fixed;
+  z-index: 90;
+  animation: view-in var(--motion-fast) var(--ease);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: var(--space-2);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-2);
+}
+.dropdown-option {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 28px;
+  padding: var(--space-3) var(--space-4);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dropdown-option:hover:not(:disabled),
+.dropdown-option.is-active:not(:disabled),
+.dropdown-option:focus-visible {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border);
+  outline: none;
+}
+.dropdown-option[aria-selected="true"] {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+  font-weight: 600;
+}
+.dropdown-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.dropdown-empty {
+  padding: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
 .code-editor {
   min-height: 240px;
   resize: vertical;
@@ -487,7 +581,8 @@ input[type="file"]::file-selector-button:hover {
 .modal-message::-webkit-scrollbar,
 .md-code::-webkit-scrollbar,
 .config-screen::-webkit-scrollbar,
-.chat-list::-webkit-scrollbar {
+.chat-list::-webkit-scrollbar,
+.dropdown-menu::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
@@ -498,7 +593,8 @@ input[type="file"]::file-selector-button:hover {
 .modal-message::-webkit-scrollbar-track,
 .md-code::-webkit-scrollbar-track,
 .config-screen::-webkit-scrollbar-track,
-.chat-list::-webkit-scrollbar-track {
+.chat-list::-webkit-scrollbar-track,
+.dropdown-menu::-webkit-scrollbar-track {
   background: transparent;
 }
 #chat::-webkit-scrollbar-thumb,
@@ -508,7 +604,8 @@ input[type="file"]::file-selector-button:hover {
 .modal-message::-webkit-scrollbar-thumb,
 .md-code::-webkit-scrollbar-thumb,
 .config-screen::-webkit-scrollbar-thumb,
-.chat-list::-webkit-scrollbar-thumb {
+.chat-list::-webkit-scrollbar-thumb,
+.dropdown-menu::-webkit-scrollbar-thumb {
   background: var(--color-border-strong);
   border-radius: 3px;
 }
