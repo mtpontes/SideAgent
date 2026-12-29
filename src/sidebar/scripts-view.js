@@ -319,12 +319,6 @@ function renderEditor() {
       render();
       return;
     }
-    const ok = await confirmDialog({
-      title: 'Salvar script',
-      message: `Salvar alteracoes em "${record.meta?.name || record.id}"?\n\n${info.text}`,
-      confirmText: 'Salvar',
-    });
-    if (!ok) return;
     try {
       await usCmd('save', { id: record.id, source: state.editSource });
       const res = await usCmd('get', { id: record.id });
