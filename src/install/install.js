@@ -2,6 +2,7 @@
 import { parseUserscriptMeta } from '../core/userscript-meta.js';
 import { validateMatch } from '../core/userscript-match.js';
 import { chooseWorld, mapRunAt } from '../core/userscript-config.js';
+import { initTheme } from '../shared/theme.js';
 import { MSG } from '../shared/constants.js';
 
 const previewEl = document.getElementById('preview');
@@ -60,6 +61,7 @@ async function closeTab() {
 }
 
 async function init() {
+  await initTheme().catch(() => {});
   const params = new URLSearchParams(location.search);
   installUrl = params.get('url');
   if (!installUrl) {

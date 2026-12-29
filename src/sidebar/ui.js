@@ -8,6 +8,7 @@ export const els = {
   refreshBtn: document.getElementById('refresh-context'),
   providerSelect: document.getElementById('provider-select'),
   modelSelect: document.getElementById('model-select'),
+  themeSelect: document.getElementById('theme-select'),
   tabChat: document.getElementById('tab-chat'),
   tabScripts: document.getElementById('tab-scripts'),
   chatView: document.getElementById('chat-view'),
@@ -28,6 +29,7 @@ export function addMessage(role, content, extra) {
       const img = document.createElement('img');
       img.className = 'screenshot';
       img.src = extra.screenshot;
+      img.alt = 'Screenshot da pagina';
       div.appendChild(document.createElement('br'));
       div.appendChild(img);
     }
@@ -48,6 +50,8 @@ export function setProcessing(val) {
   // ponytail: durante o processamento o botao vira PARAR
   els.sendBtn.textContent = val ? '■' : '➤';
   els.sendBtn.title = val ? 'Parar' : 'Enviar';
+  els.sendBtn.setAttribute('aria-label', val ? 'Parar' : 'Enviar');
+  els.sendBtn.classList.toggle('btn-send-stop', Boolean(val));
 }
 
 export function populateProviders(providers) {
@@ -82,53 +86,101 @@ export function switchTab(name) {
   const scripts = name === 'scripts';
   els.tabChat.classList.toggle('active', !scripts);
   els.tabScripts.classList.toggle('active', scripts);
+  els.tabChat.setAttribute('aria-selected', String(!scripts));
+  els.tabScripts.setAttribute('aria-selected', String(scripts));
+  els.tabChat.tabIndex = scripts ? -1 : 0;
+  els.tabScripts.tabIndex = scripts ? 0 : -1;
   els.chatView.classList.toggle('active', !scripts);
   els.scriptsView.classList.toggle('active', scripts);
 }
 
 export function cancelConfirm() {
-  if (!activeConfirm) return;
-  const resolve = activeConfirm;
-  activeConfirm = null;
-  els.modalRoot.classList.add('hidden');
-  els.modalRoot.innerHTML = '';
-  resolve(false);
+  if (activeConfirm) activeConfirm.close(false);
 }
 
 export function confirmDialog({ title, message, confirmText = 'Confirmar', cancelText = 'Cancelar' }) {
   cancelConfirm();
+  const previousFocus = document.activeElement;
   return new Promise((resolve) => {
-    activeConfirm = resolve;
     const root = els.modalRoot;
     root.innerHTML = '';
     root.classList.remove('hidden');
 
     const box = document.createElement('div');
     box.className = 'modal-box';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', title || 'Confirmar');
+
     const h = document.createElement('div');
     h.className = 'modal-title';
     h.textContent = title || 'Confirmar';
+
     const body = document.createElement('pre');
     body.className = 'modal-message';
     body.textContent = message || '';
+
     const actions = document.createElement('div');
     actions.className = 'modal-actions';
+
     const cancel = document.createElement('button');
+    cancel.type = 'button';
     cancel.className = 'btn-secondary';
     cancel.textContent = cancelText;
-    cancel.addEventListener('click', () => cancelConfirm());
+
     const ok = document.createElement('button');
+    ok.type = 'button';
     ok.className = 'btn-primary';
     ok.textContent = confirmText;
-    ok.addEventListener('click', () => {
-      const done = activeConfirm;
-      activeConfirm = null;
+
+    let closed = false;
+    const close = (result) => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onKeyDown, true);
+      root.removeEventListener('mousedown', onBackdrop);
       root.classList.add('hidden');
       root.innerHTML = '';
-      if (done) done(true);
-    });
+      activeConfirm = null;
+      if (previousFocus && typeof previousFocus.focus === 'function') {
+        try { previousFocus.focus(); } catch { /* ignore */ }
+      }
+      resolve(result);
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close(false);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusables = [cancel, ok];
+      const idx = focusables.indexOf(document.activeElement);
+      if (e.shiftKey) {
+        if (idx <= 0) {
+          e.preventDefault();
+          focusables[focusables.length - 1].focus();
+        }
+      } else if (idx === -1 || idx === focusables.length - 1) {
+        e.preventDefault();
+        focusables[0].focus();
+      }
+    };
+
+    const onBackdrop = (e) => {
+      if (e.target === root) close(false);
+    };
+
+    activeConfirm = { close };
+    cancel.addEventListener('click', () => close(false));
+    ok.addEventListener('click', () => close(true));
+    document.addEventListener('keydown', onKeyDown, true);
+    root.addEventListener('mousedown', onBackdrop);
+
     actions.append(cancel, ok);
     box.append(h, body, actions);
     root.appendChild(box);
+    cancel.focus();
   });
 }

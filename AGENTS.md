@@ -126,6 +126,9 @@ por confirmacao de alto risco (`confirmAction` em `agent.js`/`ui.js`).
 - Imports/exports explicitos entre modulos; sem estado global em `window` (excecao:
   guard do content script). Logica pura em `src/core/` com teste em `tests/`.
 - Ao adicionar nova feature, seguir as regras de `ARCHITECTURE.md`.
+- UI/UX: seguir `DESIGN_SYSTEM.md` (tokens em `src/styles/tokens.css`, componentes em
+  `src/styles/components.css`, tema em `src/shared/theme.js`; temas `default` e
+  `shades-of-purple` via `data-theme`).
 - Sem emojis em arquivos (regra global do usuario). Em comentarios e docs deste projeto,
   o padrao estabelecido e sem acentos tambem (consistencia com os commits existentes).
 

@@ -282,6 +282,106 @@ Testes/requisitos:
 - Decisoes em aberto: transporte (WebSocket vs HTTP/SSE vs native messaging), SDK
   vs JSON-RPC minimo, escopo read-only vs completo, UI de pareamento/abas autorizadas.
 
+## Fase 5 - Design system e refactor visual (implementada em 2026-12-29)
+
+Status: implementada. Decisoes: dark neutro + accent azul `#2f81f7` como padrao; tema
+extra **Shades of Purple** inspirado no VS Code (indigo/amarelo/roxo/verde), selecionavel
+no header e persistido em `ui:theme`; tokens primitivos+semanticos com `data-theme`;
+fontes do sistema; cantos 10-12px; fontes/icones unicode atuais; densidade equilibrada;
+AA/teclado/foco/reduced-motion; transicoes sutis. Implementado: `src/styles/{tokens,base,components}.css`,
+`src/shared/theme.js`, refactor de `sidebar.html/css`, `ui.js` (modal acessivel),
+`scripts-view.js`, `install.html/css/js` e `DESIGN_SYSTEM.md`; screenshots em
+`.artifacts/design/` (nao versionados); contraste AA conferido nos dois temas.
+
+Objetivo original: definir um design system proprio da extensao e refazer o visual das interfaces
+(sidebar Chat/Scripts, painel de instalacao `.user.js`, modais) de forma consistente e
+escalavel, mantendo vanilla JS/CSS sem build e sem dependencias.
+
+Estado atual: `src/sidebar/sidebar.css` e `src/install/install.css` duplicam tokens/cores
+e tamanhos; `scripts-view.js`/`ui.js` montam DOM com classes ad-hoc; sem escala formal de
+espacamento/tipografia/estados, sem catalogo de componentes nem foco/acessibilidade
+sistematizados.
+
+Escopo:
+- **Tokens:** definir `src/styles/tokens.css` (cores, superficies, texto, accent, semanticas
+  sucesso/erro/aviso, espacamento, raios, tipografia, elevecao/sombra, transicoes, z-index);
+  decidir tema (dark default + claro via `prefers-color-scheme`/`data-theme` ou dark-only
+  documentado); compartilhar tokens entre sidebar e pagina de instalacao.
+- **CSS base/componentes:** `base.css` (reset, tipografia, foco visivel, scrollbar) e
+  `components.css` (botoes primary/secondary/ghost/danger/small, inputs/selects/textareas,
+  tabs, cards, banners/alertas, badges, modal/dialog, menu, code editor/preview, estados
+  empty/loading/error, toast se necessario); nomes de classes e variantes documentados.
+- **Auditoria e refactor de UI:** revisar `sidebar.html`, `ui.js`, `scripts-view.js`,
+  `install.html/js/css`; substituir estilos hardcoded/duplicados por tokens/componentes;
+  padronizar espacamentos, hierarquia, estados hover/focus/disabled/loading, consistencia
+  entre Chat, Scripts, editor, valores GM, instalacao e modal de confirmacao.
+- **Acessibilidade:** contraste AA, `:focus-visible`, navegacao por teclado, foco preso e
+  retorno no modal, `aria-*`/labels em botoes/inputs/abas, respeito a
+  `prefers-reduced-motion`, textos de erro/status legiveis.
+- **Responsividade:** side panel em larguras estreitas (ex.: 320-400px), quebra de
+  toolbars/cards, textareas e previews sem overflow.
+- **Documentacao:** `DESIGN_SYSTEM.md` (ou secao no `ARCHITECTURE.md`) com fundamentos,
+  tokens, catalogo de componentes/exemplos de markup e regras para novas telas; atualizar
+  `README`/`AGENTS` para apontar o guia.
+
+Fora do escopo: framework de UI, biblioteca de componentes, CSS-in-JS, bundler ou
+dependencias; o refactor continua em CSS puro + DOM API.
+
+Validacao:
+- checklist visual no Chrome (Chat, Scripts lista/editor/install/valores/modal, pagina de
+  instalacao interceptada) em dark/light (se houver tema claro);
+- navegacao por teclado/foco e contraste; larguras estreitas;
+- `npm test` e harness CDP sem regressao funcional; screenshots antes/depois em
+  `.artifacts/` (nao versionados).
+
+## Fase 6 - Modo de selecao de elementos (inspector na pagina)
+
+Objetivo: permitir ao usuario ativar na extensao um modo de selecao de elementos
+inspirado no inspetor do DevTools, selecionando um ou mais elementos da pagina para
+que a extensao e o agente da sidebar vejam exatamente o que foi escolhido. Cada
+selecao recebe um numero estavel (1, 2, 3...) para o usuario referenciar na conversa
+(ex.: "mude a cor do elemento 2", "clique no elemento 1").
+
+Comportamento proposto:
+- Toggle "Selecionar elementos" na sidebar (Chat) ativa o modo na aba atual via content
+  script; overlay proprio com `pointer-events: none` e destaque no hover + tooltip
+  (tag#id.classes) similar ao DevTools; clique captura o elemento em vez de acionar a
+  pagina (listeners em fase de captura, preventDefault/stopPropagation); Esc encerra o
+  modo; status/botao indicam modo ativo.
+- Multi-selecao enumerada: cada clique adiciona um elemento na ordem (1..N); elemento
+  ja selecionado nao duplica; badge/numero exibido sobre o elemento na pagina e lista
+  numerada na sidebar; remover selecao individual e limpar todas; hover na lista pode
+  destacar o elemento correspondente; limite configuravel (ex.: 50) e estado por aba
+  (limpo ao navegar/fechar a aba ou manualmente).
+- Captura por elemento: numero, ref, selector CSS unico (evoluir o `buildSelector` do
+  content script), tag, id, classes, texto visivel truncado (sem valor de campos
+  password/input sensivel), role/aria-label/placeholder/href/name, atributos
+  relevantes e rect/visibilidade; posicao atualizada ao rolar/redimensionar.
+- Extensao/agente: selecoes vivem no content script/estado da sidebar por aba e sao
+  sincronizadas com a sidebar/background; `get_page_context` inclui
+  `selectedElements` numerados (ou tool dedicada `get_selected_elements`, decidir na
+  implementacao); o chat/agente recebe as selecoes rotuladas como dados nao-confiaveis
+  (mesmo rotulo anti-injection atual) e o SYSTEM_PROMPT explica que "elemento N"
+  refere-se a lista; acoes do agente (`execute_script`/`click`/`type`) podem usar o
+  selector capturado.
+- Isolamento/seguranca: overlay proprio fora do DOM semantico da pagina (shadow DOM ou
+  id reservado ignorado pelo picker); nunca capturar valores de campos password;
+  limitar texto/quantidade de selecoes; funciona em paginas http/https com injecao
+  permitida; iframes/shadow DOM tratados como extensao posterior (v1 top frame,
+  documentar).
+- Arquitetura/UI: content script continua classico e autocontido (novas actions como
+  `start_element_pick`/`stop_element_pick`/`get_selected_elements`/
+  `clear_selected_elements` ou protocolo dedicado no mesmo listener); sidebar ganha
+  toggle + lista de selecoes na aba Chat; estado mantido no content script e
+  sincronizado por mensagem; CSS da sidebar para toggle/lista/badges; sem build e sem
+  dependencias.
+- Testes: unitarios para numeracao/formatacao/selector puro extraido se aplicavel;
+  harness CDP selecionando elementos reais por coordenadas (1, 2, 3), hover/Esc,
+  remocao/limpeza, navegacao limpando estado, password nao exposto, contexto do agente
+  com `selectedElements`; teste manual visual (destaque/badges/lista).
+- Fora do escopo v1: inspecao de variaveis JS do elemento, edicao direta pelo
+  inspector, selecao em iframes cross-origin e anotacoes persistentes entre sessoes.
+
 ## Status e proximos passos
 
 - Fase 0 concluida em 2026-12-28 (arquitetura + refactor; ver `ARCHITECTURE.md`).
@@ -317,6 +417,13 @@ Testes/requisitos:
   `release/x.x.x`.
 - Fase 4 (opcional): servidor MCP local para agentes externos - ver secao propria acima;
   nao iniciada.
+- Fase 5 implementada em 2026-12-29: design system (tokens/componentes/temas `default` +
+  `shades-of-purple`), refactor visual de Chat/Scripts/instalar/modal com acessibilidade
+  e `DESIGN_SYSTEM.md`; screenshots/validacao em `.artifacts/design/`; pendente apenas
+  validacao visual final do usuario no Chrome.
+- Fase 6 (feature pedida pelo usuario): modo de selecao de elementos/inspector com
+  selecao multipla enumerada e visivel ao agente - ver secao propria acima; nao
+  iniciada.
 
 ## Fontes
 

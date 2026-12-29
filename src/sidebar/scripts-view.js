@@ -124,15 +124,25 @@ function render() {
   bannerEl.innerHTML = '';
   menuEl.innerHTML = '';
   if (state.banner) {
-    bannerEl.appendChild(el('div', { class: `banner${state.bannerError ? ' error' : ''}`, text: state.banner }));
+    bannerEl.appendChild(el('div', {
+      class: `banner${state.bannerError ? ' error' : ''}`,
+      role: state.bannerError ? 'alert' : 'status',
+      'aria-live': state.bannerError ? 'assertive' : 'polite',
+      text: state.banner,
+    }));
   }
   if (!state.available) {
     bannerEl.appendChild(el('div', {
-      class: 'banner',
+      class: 'banner error',
+      role: 'alert',
       text: 'chrome.userScripts indisponivel. No Chrome/Chromium 138+, abra chrome://extensions, clique em Detalhes nesta extensao e ative "Allow User Scripts"; depois recarregue a extensao.',
     }));
   } else if (state.registry && state.registry.ok === false) {
-    bannerEl.appendChild(el('div', { class: 'banner', text: state.registry.error || 'Erro no registro de userscripts' }));
+    bannerEl.appendChild(el('div', {
+      class: 'banner error',
+      role: 'alert',
+      text: state.registry.error || 'Erro no registro de userscripts',
+    }));
   }
 
   if (state.mode === 'list') {
@@ -286,6 +296,7 @@ function renderEditor() {
   const editor = el('textarea', {
     class: 'code-editor',
     value: state.editSource,
+    'aria-label': 'Codigo do userscript',
     oninput: (e) => {
       state.editSource = e.target.value;
       updatePreviewBox(state.editSource, previewBox);
@@ -380,12 +391,14 @@ function renderInstall() {
     class: 'text-input',
     placeholder: 'https://.../script.user.js',
     value: state.installUrl || '',
+    'aria-label': 'URL do userscript',
   });
   const previewBox = el('pre', { class: 'preview-box' });
   const editor = el('textarea', {
     class: 'code-editor',
     value: state.installSource,
     placeholder: '// ==UserScript== ... // ==/UserScript==',
+    'aria-label': 'Codigo do userscript',
     oninput: (e) => {
       state.installSource = e.target.value;
       updatePreviewBox(state.installSource, previewBox);
@@ -440,6 +453,7 @@ function renderInstall() {
   const fileInput = el('input', {
     type: 'file',
     accept: '.user.js,.js,text/javascript',
+    'aria-label': 'Selecionar arquivo .user.js',
     onchange: (e) => loadFileIntoInstall(e.target.files?.[0]),
   });
 

@@ -9,6 +9,8 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 - **Tool calls nativas**: clique, digitar, extrair texto, screenshot e script customizado
 - **Modelos dinamicos**: lista automaticamente os modelos disponiveis em cada provider
 - **Contexto de pagina**: o agente ve automaticamente a pagina onde esta
+- **Temas**: escuro neutro (padrao) e Shades of Purple (inspirado no tema VS Code),
+  selecionaveis no header; tokens/componentes em `src/styles` e guia em `DESIGN_SYSTEM.md`
 - **Gerenciador de userscripts**: aba Scripts na sidebar para instalar por URL/colar/drop,
   editar, ativar/desativar, remover, ver valores GM/menus/updates; o agente tambem cria,
   edita e depura userscripts (com confirmacao de alto risco e logs via `GM_log`);
@@ -82,6 +84,8 @@ Para verificar manualmente se o Basalt esta acessivel:
 ## Estrutura
 
 - `manifest.json` - Manifesto da extensao (Manifest V3)
+- `src/styles/` - Design system: `tokens.css` (tokens/temas `default` e
+  `shades-of-purple`), `base.css`, `components.css`; `src/shared/theme.js` gerencia o tema
 - `src/sidebar/` - Interface e logica do chat: `sidebar.html`, `sidebar.css`,
   `main.js` (orquestracao), `ui.js` (DOM/render), `agent.js` (loop de tool calls),
   `page.js` (injecao do content script, sendToPage, screenshot), `storage.js` (historico),

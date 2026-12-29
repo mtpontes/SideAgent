@@ -1,9 +1,12 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="default">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SideAgent</title>
+  <link rel="stylesheet" href="../styles/tokens.css">
+  <link rel="stylesheet" href="../styles/base.css">
+  <link rel="stylesheet" href="../styles/components.css">
   <link rel="stylesheet" href="sidebar.css">
 </head>
 <body>
@@ -11,34 +14,37 @@
     <header id="header">
       <div id="header-info">
         <span id="page-indicator">Nenhuma pagina conectada</span>
-        <select id="provider-select" title="Provider"></select>
-        <select id="model-select" title="Modelo">
-          <option value="">Carregando...</option>
-        </select>
+        <div class="header-controls">
+          <select id="provider-select" class="select" title="Provider" aria-label="Provider"></select>
+          <select id="model-select" class="select" title="Modelo" aria-label="Modelo">
+            <option value="">Carregando...</option>
+          </select>
+          <select id="theme-select" class="select" title="Tema" aria-label="Tema"></select>
+        </div>
       </div>
-      <button id="refresh-context" title="Atualizar contexto da pagina">&#x21bb;</button>
+      <button id="refresh-context" class="btn-icon" title="Atualizar contexto da pagina" aria-label="Atualizar contexto da pagina">&#x21bb;</button>
     </header>
 
-    <nav id="tabs">
-      <button id="tab-chat" class="tab active" data-tab="chat">Chat</button>
-      <button id="tab-scripts" class="tab" data-tab="scripts">Scripts</button>
+    <nav id="tabs" class="tabs" role="tablist" aria-label="Secoes da extensao">
+      <button id="tab-chat" class="tab active" role="tab" aria-selected="true" aria-controls="chat-view" data-tab="chat">Chat</button>
+      <button id="tab-scripts" class="tab" role="tab" aria-selected="false" aria-controls="scripts-view" data-tab="scripts">Scripts</button>
     </nav>
 
-    <div id="chat-view" class="view active">
-      <div id="chat"></div>
+    <div id="chat-view" class="view active" role="tabpanel" aria-labelledby="tab-chat">
+      <div id="chat" aria-live="polite"></div>
 
       <div id="input-area">
-        <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1"></textarea>
-        <button id="send-btn" title="Enviar">&#x27A4;</button>
+        <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1" aria-label="Mensagem"></textarea>
+        <button id="send-btn" class="btn-primary btn-send" title="Enviar" aria-label="Enviar">&#x27A4;</button>
       </div>
     </div>
 
-    <div id="scripts-view" class="view">
+    <div id="scripts-view" class="view" role="tabpanel" aria-labelledby="tab-scripts">
       <div id="scripts-root"></div>
     </div>
 
     <div id="status-bar">
-      <span id="status-text">Pronto</span>
+      <span id="status-text" role="status" aria-live="polite">Pronto</span>
     </div>
 
     <div id="modal-root" class="modal-overlay hidden"></div>

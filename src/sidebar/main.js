@@ -6,6 +6,7 @@ import { loadChatHistory, saveChatHistory } from './storage.js';
 import { sendToPage, executeToolCall } from './page.js';
 import { runAgentLoop } from './agent.js';
 import { initScriptsView, refreshScriptsView } from './scripts-view.js';
+import { initTheme } from '../shared/theme.js';
 import * as ui from './ui.js';
 
 const els = ui.els;
@@ -198,8 +199,9 @@ els.refreshBtn.addEventListener('click', async () => {
   }
 });
 
-// --- Tabs / Scripts ---
+// --- Tema / Tabs / Scripts ---
 
+initTheme(els.themeSelect).catch(() => {});
 initScriptsView();
 
 els.tabChat.addEventListener('click', () => ui.switchTab('chat'));
@@ -207,6 +209,8 @@ els.tabScripts.addEventListener('click', () => {
   ui.switchTab('scripts');
   refreshScriptsView();
 });
+els.tabChat.tabIndex = 0;
+els.tabScripts.tabIndex = -1;
 
 // --- Init ---
 
