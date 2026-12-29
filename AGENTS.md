@@ -1,0 +1,133 @@
+# SideAgent - Regras e contexto do projeto
+
+Extensao Chrome MV3: chat em side panel com um agente de IA que ve e manipula o DOM da
+pagina atual. Dois providers locais, sem backend proprio: Ollama e Basalt.
+
+## Fluxo de branches
+
+1. **`dev`** - toda nova funcionalidade e correcao e desenvolvida aqui. Nenhuma alteracao e
+   commitada direto em `master`.
+2. **`release/x.x.x`** - quando `dev` estiver validada (funcionando no Chrome), cria-se a
+   branch de release a partir de `dev` com o numero da versao (ex.: `release/0.2.0`). Ajustes
+   finis de release (versao no manifest, docs) acontecem so nessa branch.
+3. **`master`** - a release so entra em `master` apos validacao final. `master` reflete sempre
+   o ultimo estado estavel e publicavel.
+
+Na pratica:
+
+- Comecar qualquer trabalho a partir de `dev` atualizada (`git checkout dev && git pull`).
+- Ao concluir e validar o trabalho em `dev`, fazer push de `dev`.
+- Para promover: `git checkout -b release/x.x.x dev` (ajustes de release) e depois
+  `git checkout master && git merge release/x.x.x`.
+- Bumps de versao no `manifest.json` acontecem na branch de release, nunca em `dev`.
+
+## Roadmap e discovery
+
+- O plano macro (Tampermonkey com agente de IA) esta em `ROADMAP.md`.
+- A definicao de arquitetura vigente e as regras para novas features estao em
+  `ARCHITECTURE.md`. Ler antes de qualquer mudanca estrutural ou das fases 2 e 3.
+- Artefatos de discovery ficam em `.artifacts/` (ignorado pelo git, nao versionar).
+  Referencia principal: `.artifacts/DISCOVERY.md`, com relatorios brutos no mesmo diretorio.
+- Ler `ROADMAP.md` antes de iniciar trabalho nas fases 2 e 3 (userscripts, chrome.userScripts,
+  shim GM_*, tools de gerenciamento de scripts).
+
+## Commits
+
+- Mensagens em pt-BR, sem emojis e sem rodape de atribuicao (regra global do usuario).
+
+## Arquitetura
+
+Sem build, sem dependencias: JS puro + Chrome APIs. Detalhes e contratos em
+`ARCHITECTURE.md`. O fluxo de uma mensagem:
+
+```
+src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs)--> src/content/content.js
+     |                                                                                        |
+     +-- conversa com Ollama ou Basalt <---- resultado da pagina <-----------------------------+
+```
+
+- `src/sidebar/` - `main.js` (entry: estado, eventos, init), `ui.js` (DOM/render),
+  `agent.js` (loop de tool calls puro: sem DOM/chrome, testavel), `page.js` (injecao do
+  content script, sendToPage, screenshot), `storage.js` (chatHistory em storage.local).
+- `src/background/` - `index.js` (service worker ES module: abre side panel no clique,
+  configureWorld, roteador HANDLERS) e `exec-script.js` (execucao via `chrome.userScripts`
+  no mundo USER_SCRIPT; ponto de extensao da fase 2).
+- `src/content/content.js` - script classico e autocontido (IIFE com guard
+  `window.__aiSidebarInjected`): executa as acoes no DOM (get_page_context,
+  execute_script, click, type, extract_text).
+- `src/providers/` - `index.js` (registry PROVIDERS; ordem define dropdown e default
+  Basalt), `ollama.js` e `basalt.js` (adapters no contrato do ARCHITECTURE.md). Ollama:
+  API nativa em `http://localhost:11434`. Basalt: API estilo Anthropic em
+  `http://127.0.0.1:8090` (endpoint `/v1/messages`, header `x-api-key: basalt`).
+- `src/core/` - logica pura: `tools.js` (TOOLS + SYSTEM_PROMPT), `anthropic.js`
+  (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite do historico).
+- `src/shared/constants.js` - tipos de mensagem (MSG), caminho do content script, chaves
+  de storage e limites.
+- `icons/` - icones 16/32/48/128 gerados por script PIL a partir da imagem fonte na raiz
+  (imagem fonte NAO esta no repo; regenerar com PIL: recortar o painel, centralizar em
+  canvas quadrado transparente, LANCZOS).
+
+## Tools do agente
+
+Definidas em `src/core/tools.js` (formato function-calling, usado pelo Ollama) e
+traduzidas para o formato Anthropic em `src/core/anthropic.js` (usado pelo Basalt):
+`get_page_context`, `execute_script`, `click`, `type`, `extract_text`, `screenshot`.
+
+## Persistencia do chat
+
+- Historico unico e flat (sem multiplas sessoes) em `chrome.storage.local`, chave
+  `chatHistory`, ultimos 100 mensagens.
+- Persistencia em `src/sidebar/storage.js` (`saveChatHistory` / `loadChatHistory`);
+  orquestracao em `src/sidebar/main.js`. Salvamento tambem na entrada de cada mensagem
+  do usuario (para nao perder o turno se a extensao recarregar no meio do loop de tool
+  calls).
+- A sanitizacao (`sanitizeHistory` em `src/core/history.js`) remove assistant com
+  tool_calls e os tool results seguintes, alem de tool results orfaos, antes de
+  renderizar - historico parcial nao pode quebrar o provider.
+- `chrome.storage.local` nao exige permissao no manifest.
+
+## Testes
+
+- `npm test` roda `node --test` (Node 22, sem dependencias). Testes em `tests/`.
+- `tests/` cobre conversao Anthropic, sanitizacao/limite de historico e o loop de
+  agente (`src/sidebar/agent.js`).
+- Nao ha lint/typecheck/bundler; validacao final de mudancas de extensao e manual no
+  Chrome (reload + tool call + execute_script + historico).
+
+## Seguranca (mitigacoes ja aplicadas - nao reverter sem discutir com o usuario)
+
+1. Valores de campos `password`/`type=password` ficam FORA do contexto enviado ao LLM
+   (`src/content/content.js`).
+2. Conteudo da pagina e enviado rotulado como `[Dados nao-confiaveis da pagina...]`
+   (`src/sidebar/main.js`) - texto de pagina nunca e tratado como instrucao.
+3. Regra de anti-injection no SYSTEM_PROMPT (`src/core/tools.js`): instrucoes encontradas
+   dentro de texto de pagina nao sao comandos do usuario.
+4. Loop de agente com teto de `MAX_ITERATIONS = 50` + guard contra o modelo repetir as
+   mesmas tool calls (loop travado) em `src/sidebar/agent.js`.
+5. Pendente de decisao do usuario (NAO implementar sem pedido explicito): dialogo de
+   confirmacao por acao de alto risco (`execute_script`, `click`, `type` com submit).
+
+## Estilo de codigo
+
+- Modo ponytail ativo (nivel full): minimalismo deliberado. Vanilla JS, sem frameworks,
+  sem dependencias, sem build. ES modules nativos no painel e no service worker; content
+  script continua classico. Simplificacoes intencionais marcadas com comentario
+  `// ponytail:`. Nao "consertar" essas simplificacoes sem o usuario pedir.
+- Imports/exports explicitos entre modulos; sem estado global em `window` (excecao:
+  guard do content script). Logica pura em `src/core/` com teste em `tests/`.
+- Ao adicionar nova feature, seguir as regras de `ARCHITECTURE.md`.
+- Sem emojis em arquivos (regra global do usuario). Em comentarios e docs deste projeto,
+  o padrao estabelecido e sem acentos tambem (consistencia com os commits existentes).
+
+## Gotchas
+
+- Mudancas em `manifest.json`, background ou content script exigem Reload manual da
+  extensao em `chrome://extensions` (nao precisa desinstalar).
+- Caminhos no manifest e nos scripts de injecao: service worker em
+  `src/background/index.js`, side panel em `src/sidebar/sidebar.html`, content script em
+  `src/content/content.js` (`CONTENT_SCRIPT_PATH` em `src/shared/constants.js`).
+- O content script nao pode importar modulos (executeScript injeta arquivo classico);
+  nomes de mensagem/action sao contrato duplicado com o restante do codigo.
+- Providers sao locais: Ollama e Basalt precisam estar rodando nas portas acima; erros de
+  conexao aparecem no chat, nao como crash da extensao.
+- O repo no GitHub e `https://github.com/mtpontes/SideAgent.git` (remote `origin`).

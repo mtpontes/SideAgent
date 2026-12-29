@@ -1,10 +1,7 @@
-// Basalt: provider Anthropic API local
-// ponytail: conversao minima OpenAI->Anthropic, sem cache/streaming
+// Conversao pura entre o formato interno (estilo OpenAI) e a API Anthropic usada pelo Basalt.
+// ponytail: sem SDK, sem cache/streaming — apenas o mapeamento minimo.
 
-const BASALT_HOST = 'http://127.0.0.1:8090';
-const BASALT_TOKEN = 'basalt';
-
-function anthropicTools(tools) {
+export function toAnthropicTools(tools) {
   return tools.map(t => ({
     name: t.function.name,
     description: t.function.description,
@@ -12,7 +9,7 @@ function anthropicTools(tools) {
   }));
 }
 
-function toAnthropicMessages(messages) {
+export function toAnthropicMessages(messages) {
   const result = [];
   let systemText = '';
 
@@ -49,7 +46,7 @@ function toAnthropicMessages(messages) {
 
     if (msg.role === 'tool') {
       // ponytail: agrupa tool_results consecutivos numa unica mensagem user
-      // (API Anthropic exige todos os tool_results de um turnoassistant juntos)
+      // (API Anthropic exige todos os tool_results de um turno assistant juntos)
       const lastMsg = result[result.length - 1];
       if (lastMsg && lastMsg.role === 'user' && Array.isArray(lastMsg.content) && lastMsg.content[0]?.type === 'tool_result') {
         lastMsg.content.push({
@@ -74,35 +71,7 @@ function toAnthropicMessages(messages) {
   return { system: systemText, messages: result };
 }
 
-async function callBasalt(messages, model) {
-  const { system, messages: converted } = toAnthropicMessages(messages);
-
-  const body = {
-    model,
-    messages: converted,
-    tools: anthropicTools(TOOLS),
-    system,
-    max_tokens: 4096,
-  };
-
-  const res = await fetch(`${BASALT_HOST}/v1/messages`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': BASALT_TOKEN,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Basalt error ${res.status}: ${text}`);
-  }
-
-  const data = await res.json();
-
-  // Converte resposta Anthropic -> OpenAI format pro sidebar
+export function fromAnthropicResponse(data) {
   const msg = { role: 'assistant', content: '' };
 
   for (const block of data.content || []) {
@@ -122,19 +91,5 @@ async function callBasalt(messages, model) {
     // ponytail: ignora thinking blocks
   }
 
-  return { message: msg };
-}
-
-async function checkBasaltHealth() {
-  try {
-    const res = await fetch(`${BASALT_HOST}/v1/models`, {
-      signal: AbortSignal.timeout(3000),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const models = (data.data || []).map(m => m.id);
-    return { ok: true, models };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
+  return msg;
 }

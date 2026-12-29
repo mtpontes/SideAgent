@@ -11,10 +11,7 @@
     <header id="header">
       <div id="header-info">
         <span id="page-indicator">Nenhuma pagina conectada</span>
-        <select id="provider-select" title="Provider">
-          <option value="basalt">Basalt</option>
-          <option value="ollama">Ollama</option>
-        </select>
+        <select id="provider-select" title="Provider"></select>
         <select id="model-select" title="Modelo">
           <option value="">Carregando...</option>
         </select>
@@ -34,8 +31,6 @@
     </div>
   </div>
 
-  <script src="ollama.js"></script>
-  <script src="basalt.js"></script>
-  <script src="sidebar.js"></script>
+  <script type="module" src="main.js"></script>
 </body>
 </html>

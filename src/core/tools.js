@@ -1,11 +1,7 @@
-// Wrapper da API do Ollama com tool calling
-// ponytail: sem SDK — fetch direto, o minimo necessario
+// Definicao das tools do agente (formato OpenAI/function calling) e SYSTEM_PROMPT.
+// ponytail: modulo puro — sem DOM, sem chrome, sem fetch — reutilizado pelos providers.
 
-const OLLAMA_HOST = 'http://localhost:11434';
-// ponytail: modelo preferencial quando instalado — senao, o primeiro da lista
-const PREFERRED_MODEL = 'llama3.1';
-
-const TOOLS = [
+export const TOOLS = [
   {
     type: 'function',
     function: {
@@ -81,7 +77,7 @@ const TOOLS = [
   },
 ];
 
-const SYSTEM_PROMPT = `Voce e um agente de IA que vive dentro de uma extensao de navegador. Voce tem acesso total a pagina que o usuario esta vendo.
+export const SYSTEM_PROMPT = `Voce e um agente de IA que vive dentro de uma extensao de navegador. Voce tem acesso total a pagina que o usuario esta vendo.
 
 Suas capacidades:
 - Ver a pagina: URL, titulo, HTML, texto, elementos interativos com seletores
@@ -106,35 +102,3 @@ Fluxo quando o usuario pedir algo:
 4. Concluiu? -> responda em texto, SEM chamadas de ferramenta.
 
 Responda em portugues brasileiro. Seja conciso e direto. Mostre o que fez na pagina.`;
-
-async function callOllama(messages, model) {
-  const res = await fetch(`${OLLAMA_HOST}/api/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      messages,
-      tools: TOOLS,
-      stream: false,
-    }),
-  });
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Ollama error ${res.status}: ${text}`);
-  }
-
-  return res.json();
-}
-
-async function checkOllamaHealth() {
-  try {
-    const res = await fetch(`${OLLAMA_HOST}/api/tags`, { signal: AbortSignal.timeout(3000) });
-    if (!res.ok) return { ok: false, error: `Status ${res.status}` };
-    const data = await res.json();
-    const models = data.models?.map(m => m.name) || [];
-    return { ok: true, models };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-}

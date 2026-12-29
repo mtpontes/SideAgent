@@ -1,0 +1,253 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { runAgentLoop } from '../src/sidebar/agent.js';
+import { LIMITS } from '../src/shared/constants.js';
+
+function collectHooks() {
+  const events = { toolCalls: [], assistants: [], errors: [], statuses: [] };
+  const hooks = {
+    onToolCall: (t) => events.toolCalls.push(t),
+    onAssistant: (t) => events.assistants.push(t),
+    onError: (t) => events.errors.push(t),
+    onStatus: (t) => events.statuses.push(t),
+  };
+  return { events, hooks };
+}
+
+function toolCallResponse(id, name, args) {
+  return {
+    role: 'assistant',
+    content: '',
+    tool_calls: [{ id, type: 'function', function: { name, arguments: args } }],
+  };
+}
+
+test('resposta final sem tools: adiciona ao historico e reporta texto', async () => {
+  const calls = [];
+  const provider = {
+    id: 'fake',
+    async chat(messages, model) {
+      calls.push({ messages, model });
+      return { role: 'assistant', content: 'feito' };
+    },
+  };
+  const history = [{ role: 'user', content: 'oi' }];
+  const { events, hooks } = collectHooks();
+
+  await runAgentLoop({
+    provider,
+    model: 'modelo-x',
+    history,
+    executeTool: async () => ({ success: true }),
+    isCancelled: () => false,
+    hooks,
+  });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].model, 'modelo-x');
+  assert.equal(calls[0].messages[0].role, 'system');
+  assert.equal(calls[0].messages[1].content, 'oi');
+  assert.equal(history.length, 2);
+  assert.equal(history[1].content, 'feito');
+  assert.deepEqual(events.assistants, ['feito']);
+  assert.deepEqual(events.errors, []);
+});
+
+test('tool call: exibe chamada, executa, grava tool result e continua o loop', async () => {
+  const calls = [];
+  let step = 0;
+  const provider = {
+    id: 'fake',
+    async chat(messages) {
+      calls.push(messages);
+      step++;
+      if (step === 1) return toolCallResponse('call_1', 'click', '{"selector":"#a"}');
+      return { role: 'assistant', content: 'clicou' };
+    },
+  };
+  const history = [{ role: 'user', content: 'clica' }];
+  const { events, hooks } = collectHooks();
+  let executed = 0;
+
+  await runAgentLoop({
+    provider,
+    model: 'm',
+    history,
+    executeTool: async () => {
+      executed++;
+      return { success: true };
+    },
+    isCancelled: () => false,
+    hooks,
+  });
+
+  assert.equal(executed, 1);
+  assert.deepEqual(events.toolCalls, ['> click({"selector":"#a"})']);
+  assert.deepEqual(events.assistants, ['clicou']);
+  assert.equal(history.length, 4);
+  assert.equal(history[1].role, 'assistant');
+  assert.equal(history[2].role, 'tool');
+  assert.equal(history[2].tool_call_id, 'call_1');
+  assert.equal(history[2].content, '{"success":true}');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].some(m => m.role === 'tool'), true);
+});
+
+test('trunca tool result maior que MAX_TOOL_RESULT_CHARS', async () => {
+  let step = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return toolCallResponse('call_1', 'get_page_context', '{}');
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  const history = [{ role: 'user', content: 've a pagina' }];
+  const bigResult = { data: 'x'.repeat(5000) };
+
+  await runAgentLoop({
+    provider,
+    model: 'm',
+    history,
+    executeTool: async () => bigResult,
+    isCancelled: () => false,
+  });
+
+  const toolMsg = history.find(m => m.role === 'tool');
+  const suffix = '... [truncado]';
+  assert.equal(toolMsg.content.length, LIMITS.MAX_TOOL_RESULT_CHARS + suffix.length);
+  assert.equal(toolMsg.content.startsWith(JSON.stringify(bigResult).slice(0, LIMITS.MAX_TOOL_RESULT_CHARS)), true);
+  assert.equal(toolMsg.content.endsWith(suffix), true);
+});
+
+test('screenshot vira tool result textual sem embutir a imagem no historico', async () => {
+  let step = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return toolCallResponse('call_1', 'screenshot', '{}');
+      return { role: 'assistant', content: 'vi' };
+    },
+  };
+  const history = [{ role: 'user', content: 'tira print' }];
+
+  await runAgentLoop({
+    provider,
+    model: 'm',
+    history,
+    executeTool: async () => ({ success: true, screenshot: 'data:image/png;base64,AAA' }),
+    isCancelled: () => false,
+  });
+
+  const toolMsg = history.find(m => m.role === 'tool');
+  assert.equal(toolMsg.content, 'Screenshot capturado. A pagina foi visualizada.');
+});
+
+test('guard de loop: mesmo batch de tool calls duas vezes seguidas interrompe', async () => {
+  let providerCalls = 0;
+  let executed = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      providerCalls++;
+      return toolCallResponse('call_1', 'click', '{"selector":"#a"}');
+    },
+  };
+  const { events, hooks } = collectHooks();
+
+  await runAgentLoop({
+    provider,
+    model: 'm',
+    history: [{ role: 'user', content: 'loop' }],
+    executeTool: async () => {
+      executed++;
+      return { success: true };
+    },
+    isCancelled: () => false,
+    hooks,
+  });
+
+  assert.equal(providerCalls, 2);
+  assert.equal(executed, 1);
+  assert.match(events.errors[0], /repetiu as mesmas acoes/);
+});
+
+test('teto de MAX_ITERATIONS interrompe loop com tool calls distintas', async () => {
+  let providerCalls = 0;
+  let executed = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      providerCalls++;
+      return toolCallResponse(`call_${providerCalls}`, 'click', `{"selector":"#a${providerCalls}"}`);
+    },
+  };
+  const { events, hooks } = collectHooks();
+
+  await runAgentLoop({
+    provider,
+    model: 'm',
+    history: [{ role: 'user', content: 'infinito' }],
+    executeTool: async () => {
+      executed++;
+      return { success: true };
+    },
+    isCancelled: () => false,
+    hooks,
+  });
+
+  assert.equal(providerCalls, LIMITS.MAX_ITERATIONS);
+  assert.equal(executed, LIMITS.MAX_ITERATIONS);
+  assert.match(events.errors[0], /Limite de 50 iteracoes atingido/);
+});
+
+test('cancelamento interrompe antes da proxima iteracao', async () => {
+  let cancelled = false;
+  let providerCalls = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      providerCalls++;
+      return toolCallResponse('call_1', 'click', '{"selector":"#a"}');
+    },
+  };
+  const { events, hooks } = collectHooks();
+
+  await runAgentLoop({
+    provider,
+    model: 'm',
+    history: [{ role: 'user', content: 'cancela' }],
+    executeTool: async () => {
+      cancelled = true;
+      return { success: true };
+    },
+    isCancelled: () => cancelled,
+    hooks,
+  });
+
+  assert.equal(providerCalls, 1);
+  assert.deepEqual(events.errors, ['Interrompido pelo usuario.']);
+});
+
+test('erro de conexao usa provider.id na mensagem', async () => {
+  const provider = {
+    id: 'ollama',
+    async chat() {
+      throw new Error('Failed to fetch');
+    },
+  };
+  const { events, hooks } = collectHooks();
+
+  await runAgentLoop({
+    provider,
+    model: 'm',
+    history: [{ role: 'user', content: 'oi' }],
+    executeTool: async () => ({ success: true }),
+    isCancelled: () => false,
+    hooks,
+  });
+
+  assert.deepEqual(events.errors, ['Erro de conexao com ollama. Verifique se o servidor esta rodando.']);
+});

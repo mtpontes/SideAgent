@@ -68,24 +68,32 @@ click({selector: 'button[type="submit"]'})
 Array.from(document.querySelectorAll('a')).map(a => a.href).join('\n')
 ```
 
-## Teste rapido
+## Testes
 
-Abra `test-basalt.html` no navegador para verificar se o Basalt esta acessivel e funcionando.
+`npm test` roda os testes unitarios com `node --test` (Node 22, sem dependencias).
+Para verificar manualmente se o Basalt esta acessivel:
+`curl http://127.0.0.1:8090/v1/models`.
 
 ## Estrutura
 
 - `manifest.json` - Manifesto da extensao (Manifest V3)
-- `sidebar.html` - Interface da sidebar
-- `sidebar.js` - Logica principal (chat, tool calls, roteamento)
-- `sidebar.css` - Estilos da sidebar
-- `ollama.js` - Cliente Ollama (API nativa)
-- `basalt.js` - Cliente Basalt (API Anthropic)
-- `content.js` - Content script (executa tools na pagina)
-- `background.js` - Service worker (roteamento de mensagens)
+- `src/sidebar/` - Interface e logica do chat: `sidebar.html`, `sidebar.css`,
+  `main.js` (orquestracao), `ui.js` (DOM/render), `agent.js` (loop de tool calls),
+  `page.js` (injecao do content script, sendToPage, screenshot), `storage.js` (historico)
+- `src/providers/` - Registry (`index.js`) e adapters Ollama (`ollama.js`) e Basalt (`basalt.js`)
+- `src/core/` - Logica pura testavel: `tools.js` (TOOLS + SYSTEM_PROMPT),
+  `anthropic.js` (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite)
+- `src/background/` - Service worker (`index.js`) e execucao via userScripts (`exec-script.js`)
+- `src/content/content.js` - Content script (executa as acoes no DOM)
+- `src/shared/constants.js` - Tipos de mensagem, caminho do content script, chaves e limites
+- `tests/` - Testes unitarios (`node --test`)
+- `ARCHITECTURE.md` - Definicao de arquitetura e regras para novas features
 
 ## Desenvolvimento
 
-Nenhuma build step - vanilla JS puro. Edite os arquivos e recarregue a extensao.
+Nenhuma build step - vanilla JS puro com ES modules nativos. Edite os arquivos e
+recarregue a extensao no Chrome. Detalhes de arquitetura e regras para novas features
+estao em `ARCHITECTURE.md`.
 
 ## Permissões do manifest
 
@@ -153,15 +161,16 @@ sem par) na restauracao.
 
 O formato Anthropic proibe mensagens `tool` isoladas: todos os tool_results de
 um turno devem estar num unico user message com blocos `tool_result`. O
-`toAnthropicMessages` (basalt.js) agrupa mensagens tool consecutivas antes do
+`toAnthropicMessages` (`src/core/anthropic.js`) agrupa mensagens tool consecutivas antes do
 envio, e converte a resposta (ignorando blocos de thinking).
 
 ### Modelo travando em loop
 
 Modelos pequenos as vezes repetem o mesmo batch de tool calls infinitamente.
-Guard em `sidebar.js`: se a assinatura do batch (nomes + argumentos) repetir a
-anterior, o loop para com mensagem pedindo para reformular o pedido. Nao ha
-teto de iteracoes - o botao de enviar vira PARAR enquanto o agente roda.
+Guard em `src/sidebar/agent.js`: se a assinatura do batch (nomes + argumentos)
+repetir a anterior, o loop para com mensagem pedindo para reformular o pedido.
+Alem disso ha teto de 50 iteracoes; o botao de enviar vira PARAR enquanto o
+agente roda.
 
 ### Contexto explodindo
 
