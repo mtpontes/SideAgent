@@ -244,7 +244,7 @@ Status Fase 3 (2026-12-29): concluida (validacao manual pelo usuario).
 - [x] validacao manual com provider real (Basalt/Ollama) pelo usuario
 - [x] QA manual residual (reload/restart, Edge/Brave, download/notificacao/clipboard,
   update remoto) pelo usuario
-- [ ] commit das extensoes pos-v1 e release `release/x.x.x`
+- [x] commit das extensoes pos-v1 e release `release/0.2.0`
 
 ## Fase 4 - Servidor MCP local para agentes externos (opcional, pos-roadmap)
 
@@ -312,9 +312,8 @@ Testes/requisitos:
   por `get_script_logs`; prompt do sistema atualizado; testes unitarios (64) e harness CDP
   (install, worlds, snapshot, @require/@resource, XHR, menu, UI, toggle, logs) passando.
   `get_scripts` inclui matches no resumo.
-- Fase 3 concluida em 2026-12-29: validacao manual com provider real e QAs residuais
-  feitas pelo usuario. Pendente apenas commit das extensoes pos-v1 e release
-  `release/x.x.x`.
+- Fase 3 encerrada em 2026-12-29: validacoes/QA manual feitas pelo usuario; extensoes
+  pos-v1 commitadas e release `0.2.0` preparada (`release/0.2.0`).
 - Fase 4 (opcional): servidor MCP local para agentes externos - ver secao propria acima;
   nao iniciada.
 
