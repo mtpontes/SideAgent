@@ -17,6 +17,7 @@ const HIGH_RISK_TOOLS = new Set([
   'update_skill',
   'delete_skill',
   'toggle_skill',
+  'select_option',
 ]);
 
 // Scripts guardados que podem ser criados/atualizados sem confirmacao quando liberado.
@@ -33,6 +34,14 @@ export function isHighRiskToolCall(toolCall, permissions = {}) {
       try { args = JSON.parse(args); } catch { args = null; }
     }
     return Boolean(args?.submit);
+  }
+  if (name === 'press_key') {
+    let args = toolCall.function.arguments;
+    if (typeof args === 'string') {
+      try { args = JSON.parse(args); } catch { args = null; }
+    }
+    const key = String(args?.key || '').toLowerCase();
+    return key === 'enter' || key === 'numpadenter';
   }
   return false;
 }

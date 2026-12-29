@@ -80,16 +80,24 @@ Abra a tela **Provedores** no rail para configurar:
 
 ## Tools disponiveis
 
-O agente pode usar as seguintes ferramentas:
+O agente pode usar as seguintes ferramentas de pagina:
 
-- **get_page_context()**: Retorna URL, titulo, HTML da pagina
-- **execute_script({code})**: Executa JavaScript arbitrario na pagina. Em paginas com CSP restritivo (que bloqueiam `eval`), o codigo e executado via `chrome.userScripts` no mundo USER_SCRIPT, isento do CSP da pagina — requer Chrome 135+; no Chrome 138+ ative uma vez "Permitir user scripts" (Allow user scripts) na pagina de detalhes da extensao em `chrome://extensions`. Sem a API disponivel, cai no eval local (que falha onde o CSP bloqueia).
-- **click({selector})**: Clica em um elemento CSS selector
-- **type({selector, text, submit})**: Digita em um campo de input
-- **extract_text({selector})**: Extrai texto de um elemento
-- **screenshot()**: Captura screenshot da aba visivel
-- **get_selected_elements()**: Retorna os elementos selecionados pelo usuario na pagina,
-  numerados, com seletor CSS e atributos (dados nao-confiaveis da pagina)
+- **get_page_context({selector?, include_html?, include_text?, interactive_limit?, max_chars?})**: Retorna URL, titulo, texto/interativos/scroll e elementos selecionados; HTML bruto e opcional (`include_html:true`) e limitado; `selector` foca um elemento/subarvore.
+- **execute_script({code, timeout_ms?})**: Executa JavaScript arbitrario na pagina (aguarda Promise, serializa objetos como JSON, timeout configuravel). Em paginas com CSP restritivo depende de `chrome.userScripts` (Chrome 138+: ative "Allow user scripts" em `chrome://extensions`); sem a API cai no eval local quando permitido.
+- **click({selector})**: Clica em um elemento validando visibilidade/habilitacao; rola para a viewport se preciso.
+- **type({selector, text, submit?, clear?})**: Digita em input/textarea/contenteditable, com limpeza/append e submit opcional.
+- **extract_text({selector?, max_chars?})**: Extrai texto visivel com limite.
+- **screenshot({format?, quality?})**: Captura screenshot da aba de contexto (precisa estar ativa); PNG/JPEG.
+- **get_selected_elements({number?})**: Elementos selecionados pelo picker, numerados, com seletor CSS e atributos (dados nao-confiaveis).
+- **wait_for({selector?, text?, state?, timeout_ms?})**: Aguarda elemento visivel/anexado/oculto ou texto na pagina.
+- **hover({selector})**: Dispara hover (menus/tooltips).
+- **press_key({key, selector?, modifiers?})**: Pressiona tecla no elemento focado/seletor; Enter pede confirmacao.
+- **scroll({selector?, direction?, amount?})**: Rola a pagina ou traz um elemento para a viewport.
+- **select_option({selector, value?, label?})**: Seleciona opcao em `<select>` (pede confirmacao).
+- **extract_links({selector?, limit?})**: Extrai links (texto, href, selector).
+- **extract_table({selector})**: Extrai tabela HTML (headers + linhas).
+
+O agente tambem tem tools de userscripts, skills, MCP e a tool `get_selected_elements` integrada ao picker.
 
 ## Exemplos de uso
 

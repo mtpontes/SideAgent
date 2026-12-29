@@ -449,40 +449,208 @@
 
   // --- Contexto / acoes da pagina ---
 
-  const ACTIONS = {
-    // Extrai contexto rico da pagina para o agente
-    get_page_context() {
-      // ponytail: mapeia elementos interativos com identificadores unicos
-      const interactive = [];
-      const selectors = 'a, button, input, select, textarea, [role="button"], [onclick], [contenteditable], [tabindex]:not([tabindex="-1"])';
-      document.querySelectorAll(selectors).forEach((el, i) => {
-        const rect = el.getBoundingClientRect();
-        if (rect.width === 0 && rect.height === 0) return; // invisivel
-        interactive.push({
-          ref: `el_${i}`,
-          tag: el.tagName.toLowerCase(),
-          type: el.type || null,
-          // nunca envia valores de campos de senha ao LLM
-          text: (el.type === 'password' ? '' : (el.innerText || el.value || '')).slice(0, 120),
-          placeholder: el.placeholder || null,
-          ariaLabel: el.getAttribute('aria-label'),
-          href: el.href || null,
-          selector: buildSelector(el),
-          visible: rect.width > 0 && rect.height > 0,
-        });
-      });
+  function clampNumber(value, min, max, fallback) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.trunc(n)));
+  }
 
-      return {
-        url: location.href,
-        title: document.title,
-        domReady: document.readyState,
-        pickerActive: pickState.active,
-        selectedElements: publicSelections(),
-        html: sanitizeHtmlForContext(document.body?.innerHTML?.slice(0, 15000) || ''),
-        textContent: document.body?.innerText?.slice(0, 5000) || '',
-        interactiveElements: interactive.slice(0, 80),
-        metaDescription: document.querySelector('meta[name="description"]')?.content || null,
+  function querySelectorSafe(selector) {
+    if (typeof selector !== 'string' || !selector.trim()) return null;
+    try {
+      return document.querySelector(selector);
+    } catch {
+      return null;
+    }
+  }
+
+  function isElementVisible(el) {
+    if (!el || !el.isConnected) return false;
+    try {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      const style = getComputedStyle(el);
+      return style.display !== 'none' && style.visibility !== 'hidden';
+    } catch {
+      return false;
+    }
+  }
+
+  function scrollIntoViewIfNeeded(el) {
+    try {
+      const rect = el.getBoundingClientRect();
+      if (rect.top < 0 || rect.left < 0 || rect.bottom > window.innerHeight || rect.right > window.innerWidth) {
+        el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
+    } catch { /* ignore */ }
+  }
+
+  function safeElementText(el) {
+    if (!el) return '';
+    const tag = el.tagName?.toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (el.getAttribute?.('type') || '').toLowerCase() === 'password') return '';
+    return String(el.innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  }
+
+  function elementSummary(el) {
+    return {
+      tag: el.tagName.toLowerCase(),
+      selector: buildSelector(el),
+      text: safeElementText(el),
+    };
+  }
+
+  function serializeScriptResult(value) {
+    if (value === undefined) return null;
+    if (typeof value === 'string') return value.slice(0, 4000);
+    try {
+      const json = JSON.stringify(value);
+      if (json !== undefined) return json.slice(0, 4000);
+    } catch { /* fallback */ }
+    return String(value).slice(0, 4000);
+  }
+
+  function withTimeout(promise, ms, label = 'Tempo esgotado') {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        reject(new Error(`${label} (${ms}ms)`));
+      }, ms);
+      Promise.resolve(promise).then((value) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(value);
+      }, (err) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+
+  const INTERACTIVE_SELECTOR = 'a, button, input, select, textarea, [role="button"], [onclick], [contenteditable], [tabindex]:not([tabindex="-1"])';
+
+  function collectInteractive(root, limit) {
+    const nodes = [];
+    if (root instanceof Element && root.matches(INTERACTIVE_SELECTOR)) nodes.push(root);
+    if (root && typeof root.querySelectorAll === 'function') {
+      root.querySelectorAll(INTERACTIVE_SELECTOR).forEach((el) => nodes.push(el));
+    }
+    const out = [];
+    for (const el of nodes) {
+      if (out.length >= limit) break;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      const tag = el.tagName.toLowerCase();
+      const type = (el.getAttribute('type') || '').toLowerCase() || null;
+      const label = el.getAttribute('aria-label')
+        || (el.labels && el.labels[0] ? String(el.labels[0].innerText || '').trim().slice(0, 80) : null)
+        || el.getAttribute('placeholder')
+        || null;
+      const item = {
+        ref: `el_${out.length}`,
+        tag,
+        type,
+        role: el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'button' ? 'button' : tag === 'select' ? 'combobox' : tag === 'textarea' ? 'textbox' : (tag === 'input' ? (type === 'checkbox' ? 'checkbox' : type === 'radio' ? 'radio' : 'textbox') : null)),
+        text: (type === 'password' || tag === 'input' || tag === 'textarea' || tag === 'select') ? '' : String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+        label,
+        placeholder: el.getAttribute('placeholder') || null,
+        ariaLabel: el.getAttribute('aria-label') || null,
+        href: tag === 'a' ? (el.getAttribute('href') || null) : null,
+        selector: buildSelector(el),
+        visible: rect.width > 0 && rect.height > 0,
+        disabled: Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true'),
       };
+      if (tag === 'input' && (type === 'checkbox' || type === 'radio')) item.checked = Boolean(el.checked);
+      out.push(item);
+    }
+    return out;
+  }
+
+  function getPageContext(params = {}) {
+    const selector = typeof params.selector === 'string' ? params.selector.trim() : '';
+    let scope = null;
+    if (selector) {
+      scope = querySelectorSafe(selector);
+      if (!scope) return { success: false, error: `Elemento nao encontrado: ${selector}` };
+    }
+    const maxChars = clampNumber(params.max_chars, 500, 20000, 8000);
+    const interactiveLimit = clampNumber(params.interactive_limit, 1, 200, 80);
+    const includeHtml = params.include_html === true;
+    const includeText = params.include_text !== false;
+    const root = scope || document.body || document.documentElement;
+    const result = {
+      url: location.href,
+      title: document.title,
+      domReady: document.readyState,
+      pickerActive: pickState.active,
+      selectedElements: publicSelections(),
+    };
+    if (scope) {
+      const rect = scope.getBoundingClientRect();
+      result.selector = selector;
+      result.target = {
+        ...elementSummary(scope),
+        attributes: elementAttributes(scope),
+        visible: isElementVisible(scope),
+        rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) },
+      };
+    } else {
+      result.viewport = { width: window.innerWidth, height: window.innerHeight };
+      result.scroll = { x: Math.round(window.scrollX), y: Math.round(window.scrollY) };
+    }
+    if (includeText) {
+      const raw = String(root.innerText ?? root.textContent ?? '');
+      result.textContent = raw.slice(0, maxChars);
+      result.textTruncated = raw.length > maxChars;
+    }
+    if (includeHtml) {
+      const raw = String((scope ? scope.outerHTML : document.body?.innerHTML) || '');
+      result.html = sanitizeHtmlForContext(raw.slice(0, maxChars));
+      result.htmlTruncated = raw.length > maxChars;
+    }
+    result.interactiveElements = collectInteractive(root, interactiveLimit);
+    result.metaDescription = document.querySelector('meta[name="description"]')?.content || null;
+    return result;
+  }
+
+  async function waitForCondition(check, timeoutMs) {
+    return new Promise((resolve) => {
+      const started = performance.now();
+      let done = false;
+      let observer = null;
+      let pollTimer = null;
+      let timeoutTimer = null;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        try { observer?.disconnect(); } catch { /* ignore */ }
+        clearInterval(pollTimer);
+        clearTimeout(timeoutTimer);
+        resolve({ ok, waited_ms: Math.round(performance.now() - started) });
+      };
+      const test = () => {
+        if (done) return;
+        let result = false;
+        try { result = Boolean(check()); } catch { result = false; }
+        if (result) finish(true);
+      };
+      test();
+      if (done) return;
+      observer = new MutationObserver(() => test());
+      observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+      pollTimer = setInterval(test, 120);
+      timeoutTimer = setTimeout(() => finish(false), timeoutMs);
+    });
+  }
+
+  const ACTIONS = {
+    get_page_context(params) {
+      return getPageContext(params || {});
     },
 
     start_element_pick() {
@@ -493,7 +661,12 @@
       return stopPicker(false);
     },
 
-    get_selected_elements() {
+    get_selected_elements({ number } = {}) {
+      if (number != null) {
+        const rec = pickState.selections.find((item) => item.number === Number(number));
+        if (!rec) return { success: false, error: `Elemento ${number} nao esta selecionado` };
+        return { success: true, active: pickState.active, selection: snapshotRecord(rec) };
+      }
       return stateResult();
     },
 
@@ -509,69 +682,306 @@
       return highlightSelection(Number(number), highlight !== false);
     },
 
-    // Executa JavaScript arbitrario na pagina.
-    // ponytail: eval intencional - o usuario pediu "manipular o DOM como bem quiser".
-    // O codigo roda no contexto da pagina do usuario, a pedido do usuario, em extensao
-    // carregada manualmente pelo proprio usuario. Sem sandbox possivel mantendo esse poder.
-    async execute_script({ code }) {
-      // ponytail: tenta primeiro o mundo USER_SCRIPT via background (isento do CSP
-      // da pagina); se a API nao estiver disponivel, cai no eval local de sempre.
-      // Se o fallback tambem falhar (CSP estrito), o motivo real do userScripts vai
-      // junto no erro - sem isso o agente ve so "CSP bloqueou" e nunca sabe que o
-      // caminho certo esta desligado
+    // Executa JavaScript arbitrario na pagina (aguarda Promise, serializa resultado).
+    async execute_script({ code, timeout_ms }) {
+      const timeoutMs = clampNumber(timeout_ms, 100, 15000, 5000);
       let reason = null;
       try {
-        const resp = await chrome.runtime.sendMessage({ type: 'EXEC_SCRIPT', code });
+        const resp = await chrome.runtime.sendMessage({ type: 'EXEC_SCRIPT', code, timeoutMs });
         if (resp && !resp.needFallback) return resp;
         reason = resp?.error || resp?.reason || null;
       } catch {
         reason = 'background inacessivel';
       }
       try {
-        const result = eval(code);
-        return { success: true, result: result !== undefined ? String(result).slice(0, 2000) : null };
+        const raw = eval(code);
+        const value = await withTimeout(Promise.resolve(raw), timeoutMs);
+        return { success: true, result: serializeScriptResult(value) };
       } catch (e) {
         return { success: false, error: reason ? `${e.message} [userScripts: ${reason}]` : e.message };
       }
     },
 
-    // Clica em um elemento por selector CSS
     click({ selector }) {
-      const el = document.querySelector(selector);
-      if (!el) return { success: false, error: 'Elemento nao encontrado' };
-      el.click();
-      return { success: true };
+      const el = querySelectorSafe(selector);
+      if (!el) return { success: false, error: `Elemento nao encontrado: ${selector}` };
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true') return { success: false, error: 'Elemento desabilitado' };
+      if (!isElementVisible(el)) return { success: false, error: 'Elemento nao visivel' };
+      scrollIntoViewIfNeeded(el);
+      const beforeUrl = location.href;
+      try {
+        if (typeof el.click === 'function') el.click();
+        else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      } catch (e) {
+        return { success: false, error: e.message };
+      }
+      return { success: true, ...elementSummary(el), urlChanged: location.href !== beforeUrl };
     },
 
-    // Digita em um campo
-    type({ selector, text, submit }) {
-      const el = document.querySelector(selector);
-      if (!el) return { success: false, error: 'Campo nao encontrado' };
+    type({ selector, text, submit, clear }) {
+      const el = querySelectorSafe(selector);
+      if (!el) return { success: false, error: `Campo nao encontrado: ${selector}` };
+      const tag = el.tagName.toLowerCase();
+      const editable = el.isContentEditable || tag === 'input' || tag === 'textarea';
+      if (!editable) {
+        return { success: false, error: tag === 'select' ? 'Use select_option para <select>' : 'Elemento nao editavel' };
+      }
+      if (el.disabled || el.readOnly) return { success: false, error: 'Campo desabilitado ou somente leitura' };
       el.focus();
-      // ponytail: simula input nativo para disparar eventos de framework (React, Vue...)
-      const nativeSetter = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype, 'value'
-      )?.set || Object.getOwnPropertyDescriptor(
-        window.HTMLTextAreaElement.prototype, 'value'
-      )?.set;
-      if (nativeSetter) nativeSetter.call(el, text);
-      else el.value = text;
+      const value = String(text ?? '');
+      const shouldClear = clear !== false;
+      if (el.isContentEditable) {
+        if (shouldClear) el.textContent = value;
+        else el.textContent = `${el.textContent || ''}${value}`;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      } else {
+        const proto = tag === 'textarea' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+        const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+        const next = shouldClear ? value : `${el.value || ''}${value}`;
+        if (nativeSetter) nativeSetter.call(el, next);
+        else el.value = next;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      if (submit) {
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        const form = el.form || el.closest?.('form');
+        if (form) {
+          if (typeof form.requestSubmit === 'function') {
+            try { form.requestSubmit(); } catch { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }
+          } else {
+            form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+          }
+        }
+      }
+      return { success: true, tag, clear: shouldClear, submitted: Boolean(submit) };
+    },
+
+    extract_text({ selector, max_chars }) {
+      const maxChars = clampNumber(max_chars, 1, 20000, 8000);
+      if (selector) {
+        const el = querySelectorSafe(selector);
+        if (!el) return { success: false, error: `Elemento nao encontrado: ${selector}` };
+        const raw = String(el.innerText ?? el.textContent ?? '');
+        return { success: true, tag: el.tagName.toLowerCase(), text: raw.slice(0, maxChars), truncated: raw.length > maxChars };
+      }
+      const raw = String(document.body?.innerText ?? document.body?.textContent ?? '');
+      return { success: true, text: raw.slice(0, maxChars), truncated: raw.length > maxChars };
+    },
+
+    async wait_for({ selector, text, state, timeout_ms }) {
+      const hasSelector = typeof selector === 'string' && selector.trim() !== '';
+      const hasText = typeof text === 'string' && text !== '';
+      if (!hasSelector && !hasText) return { success: false, error: 'Informe selector ou text' };
+      if (hasSelector) {
+        try { document.querySelector(selector); } catch { return { success: false, error: `Seletor invalido: ${selector}` }; }
+      }
+      const condition = ['visible', 'attached', 'hidden'].includes(state) ? state : 'visible';
+      const timeoutMs = clampNumber(timeout_ms, 50, 15000, 5000);
+      const check = () => {
+        if (hasSelector) {
+          const el = querySelectorSafe(selector);
+          if (condition === 'hidden') {
+            if (!el || !isElementVisible(el)) return true;
+            return false;
+          }
+          if (!el) return false;
+          if (condition === 'attached') {
+            if (!hasText) return true;
+            return String(el.innerText ?? el.textContent ?? '').includes(text);
+          }
+          if (!isElementVisible(el)) return false;
+          if (!hasText) return true;
+          return String(el.innerText ?? el.textContent ?? '').includes(text);
+        }
+        const bodyText = String(document.body?.innerText ?? document.body?.textContent ?? '');
+        const contains = bodyText.includes(text);
+        return condition === 'hidden' ? !contains : contains;
+      };
+      const result = await waitForCondition(check, timeoutMs);
+      const payload = {
+        selector: hasSelector ? selector : undefined,
+        text: hasText ? text : undefined,
+        state: condition,
+      };
+      if (result.ok) return { success: true, found: true, waited_ms: result.waited_ms, ...payload };
+      return {
+        success: false,
+        found: false,
+        waited_ms: result.waited_ms,
+        error: `Tempo esgotado aguardando ${payload.selector || `texto "${payload.text}"`} (${condition})`,
+        ...payload,
+      };
+    },
+
+    hover({ selector }) {
+      const el = querySelectorSafe(selector);
+      if (!el) return { success: false, error: `Elemento nao encontrado: ${selector}` };
+      if (!isElementVisible(el)) return { success: false, error: 'Elemento nao visivel' };
+      scrollIntoViewIfNeeded(el);
+      const rect = el.getBoundingClientRect();
+      const init = {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+      };
+      try {
+        if (typeof PointerEvent === 'function') {
+          el.dispatchEvent(new PointerEvent('pointerover', { ...init, pointerType: 'mouse' }));
+          el.dispatchEvent(new PointerEvent('pointermove', { ...init, pointerType: 'mouse' }));
+        }
+        el.dispatchEvent(new MouseEvent('mouseover', init));
+        el.dispatchEvent(new MouseEvent('mouseenter', { ...init, bubbles: false }));
+        el.dispatchEvent(new MouseEvent('mousemove', init));
+      } catch (e) {
+        return { success: false, error: e.message };
+      }
+      return { success: true, ...elementSummary(el) };
+    },
+
+    press_key({ key, selector, modifiers }) {
+      if (typeof key !== 'string' || !key) return { success: false, error: 'key obrigatoria' };
+      const el = selector ? querySelectorSafe(selector) : (document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body);
+      if (!el) return { success: false, error: `Elemento nao encontrado: ${selector}` };
+      if (selector && !isElementVisible(el)) return { success: false, error: 'Elemento nao visivel' };
+      try { el.focus?.({ preventScroll: true }); } catch { try { el.focus?.(); } catch { /* ignore */ } }
+      const mods = Array.isArray(modifiers) ? modifiers.map((m) => String(m).toLowerCase()) : [];
+      const init = {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: mods.includes('control') || mods.includes('ctrl'),
+        shiftKey: mods.includes('shift'),
+        altKey: mods.includes('alt'),
+        metaKey: mods.includes('meta'),
+      };
+      const target = el || document.body;
+      target.dispatchEvent(new KeyboardEvent('keydown', init));
+      if (key.length === 1 || key === 'Enter') target.dispatchEvent(new KeyboardEvent('keypress', init));
+      target.dispatchEvent(new KeyboardEvent('keyup', init));
+      return {
+        success: true,
+        key,
+        modifiers: mods,
+        tag: target.tagName?.toLowerCase() || 'body',
+        selector: selector ? buildSelector(target) : null,
+      };
+    },
+
+    scroll({ selector, direction, amount }) {
+      if (selector) {
+        const el = querySelectorSafe(selector);
+        if (!el) return { success: false, error: `Elemento nao encontrado: ${selector}` };
+        try {
+          el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' });
+        } catch (e) {
+          return { success: false, error: e.message };
+        }
+        const rect = el.getBoundingClientRect();
+        return {
+          success: true,
+          selector: buildSelector(el),
+          tag: el.tagName.toLowerCase(),
+          scrollX: Math.round(window.scrollX),
+          scrollY: Math.round(window.scrollY),
+          rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) },
+        };
+      }
+      const dir = ['down', 'up', 'top', 'bottom'].includes(direction) ? direction : 'down';
+      const px = clampNumber(amount, 1, 100000, 400);
+      if (dir === 'top') window.scrollTo({ top: 0, behavior: 'auto' });
+      else if (dir === 'bottom') window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'auto' });
+      else window.scrollBy({ top: dir === 'down' ? px : -px, behavior: 'auto' });
+      return { success: true, direction: dir, scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY) };
+    },
+
+    select_option({ selector, value, label }) {
+      const el = querySelectorSafe(selector);
+      if (!el) return { success: false, error: `Elemento nao encontrado: ${selector}` };
+      if (el.tagName.toLowerCase() !== 'select') return { success: false, error: 'Elemento nao e um <select>' };
+      const hasValue = value !== undefined && value !== null && String(value) !== '';
+      const hasLabel = label !== undefined && label !== null && String(label) !== '';
+      if (!hasValue && !hasLabel) return { success: false, error: 'Informe value ou label' };
+      const options = Array.from(el.options || []);
+      let option = null;
+      if (hasValue) {
+        option = options.find((o) => o.value === String(value)) || null;
+      } else {
+        const wanted = String(label).trim();
+        option = options.find((o) => o.textContent.trim() === wanted)
+          || options.find((o) => o.textContent.trim().toLowerCase() === wanted.toLowerCase())
+          || null;
+      }
+      if (!option) return { success: false, error: 'Opcao nao encontrada' };
+      if (option.disabled) return { success: false, error: 'Opcao desabilitada' };
+      el.focus?.();
+      el.value = option.value;
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
-      if (submit) {
-        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-        el.form?.dispatchEvent(new Event('submit', { bubbles: true }));
-      }
-      return { success: true };
+      return { success: true, selector: buildSelector(el), value: option.value, label: option.textContent.trim() };
     },
 
-    // Extrai texto de um elemento ou da pagina toda
-    extract_text({ selector }) {
+    extract_links({ selector, limit }) {
+      let scope = document;
       if (selector) {
-        const el = document.querySelector(selector);
-        return { success: !!el, text: el?.innerText || null };
+        scope = querySelectorSafe(selector);
+        if (!scope) return { success: false, error: `Elemento nao encontrado: ${selector}` };
       }
-      return { success: true, text: document.body?.innerText?.slice(0, 8000) || '' };
+      const max = clampNumber(limit, 1, 200, 100);
+      const nodes = [];
+      if (scope instanceof Element && scope.matches?.('a[href]')) nodes.push(scope);
+      if (scope.querySelectorAll) scope.querySelectorAll('a[href]').forEach((a) => nodes.push(a));
+      const seen = new Set();
+      const links = [];
+      let truncated = false;
+      for (const a of nodes) {
+        if (links.length >= max) { truncated = true; break; }
+        const href = a.href || '';
+        if (!href || /^javascript:/i.test(href)) continue;
+        if (seen.has(href)) continue;
+        seen.add(href);
+        const text = String(a.innerText || a.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160)
+          || a.getAttribute('aria-label') || a.title || '';
+        links.push({ text, href, selector: buildSelector(a) });
+      }
+      return { success: true, links, count: links.length, truncated };
+    },
+
+    extract_table({ selector }) {
+      const scope = querySelectorSafe(selector);
+      if (!scope) return { success: false, error: `Elemento nao encontrado: ${selector}` };
+      let table = null;
+      if (scope.tagName.toLowerCase() === 'table') table = scope;
+      else table = scope.querySelector?.('table') || null;
+      if (!table) return { success: false, error: 'Nenhuma tabela encontrada no seletor' };
+      const maxRows = 200;
+      const maxCols = 50;
+      const cellText = (cell) => String(cell.innerText ?? cell.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+      const rowCells = (row) => Array.from(row.cells || []).slice(0, maxCols).map(cellText);
+      const allRows = Array.from(table.rows || []);
+      let headerRow = table.tHead?.rows?.[0] || null;
+      if (!headerRow && allRows[0] && allRows[0].querySelectorAll('th').length > 0) headerRow = allRows[0];
+      let truncated = false;
+      const headers = headerRow ? rowCells(headerRow) : null;
+      if (headerRow && headerRow.cells.length > maxCols) truncated = true;
+      const dataRows = allRows.filter((row) => row !== headerRow);
+      if (dataRows.length > maxRows) truncated = true;
+      const rows = [];
+      for (const row of dataRows.slice(0, maxRows)) {
+        if (row.cells.length > maxCols) truncated = true;
+        rows.push(rowCells(row));
+      }
+      return {
+        success: true,
+        selector: buildSelector(table),
+        headers,
+        rows,
+        rowCount: rows.length,
+        truncated,
+      };
     },
   };
 

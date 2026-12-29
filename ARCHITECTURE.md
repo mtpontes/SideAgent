@@ -186,7 +186,8 @@ content/execute_script
   `FROM_SIDEBAR` com o mesmo payload para a aba.
 - `content.js` e classico e nao importa `constants.js`: os literais `FROM_SIDEBAR`,
   `EXEC_SCRIPT` e os nomes das actions/tools (`get_page_context`, `execute_script`,
-  `click`, `type`, `extract_text`; `screenshot` e tratado na sidebar) sao contrato
+  `click`, `type`, `extract_text`, `wait_for`, `hover`, `press_key`, `scroll`,
+  `select_option`, `extract_links`, `extract_table`; `screenshot` e tratado na sidebar) sao contrato
   duplicado proposital. Ao mudar um nome, atualize ambos os lados.
 
 ### Resultados das actions do content
@@ -229,6 +230,39 @@ content/execute_script
   `sidebar/main.js`/`page.js` ou no background, conforme a acao.
 - Permissoes novas (downloads, notifications, offscreen etc.) entram no manifest apenas
   quando a feature correspondente for implementada.
+
+## Tools de pagina (revisao)
+
+- Implementadas no content script (`src/content/content.js`) e definidas em
+  `src/core/tools.js`; `screenshot` e tratado em `src/sidebar/page.js`.
+- `get_page_context`: parametros opcionais `selector`, `include_html` (default false),
+  `include_text` (default true), `interactive_limit` (1..200, default 80), `max_chars`
+  (500..20000, default 8000); retorno inclui `url/title/domReady/pickerActive/selectedElements`,
+  `target` ou `viewport/scroll`, `textContent`+`textTruncated`, `interactiveElements`
+  enriquecidos (role/label/disabled/checked/selector), `metaDescription` e `html`
+  sanitizado quando pedido.
+- `execute_script`: aceita `timeout_ms` (100..15000, default 5000), aguarda Promise/async,
+  serializa objetos como JSON (ate 4000 chars) e aplica timeout no caminho
+  `chrome.userScripts` (`src/background/exec-script.js`) e no fallback eval.
+- `click`: valida existencia/visibilidade/disabled, rola para viewport e retorna
+  `{ success, tag, selector, text, urlChanged }`.
+- `type`: input/textarea/contenteditable; `clear` default true (`false` faz append);
+  `submit` dispara Enter/requestSubmit; nunca retorna valor de campo sensivel/password.
+- `extract_text({selector?, max_chars?})`; `extract_links({selector?, limit?})`;
+  `extract_table({selector})` (headers/rows/rowCount/truncated, limites 200x50/celula 160).
+- `wait_for({selector?, text?, state?: visible|attached|hidden, timeout_ms?})`: polling
+  120 ms + MutationObserver, timeout 50..15000 (default 5000); retorno
+  `{ success, found, waited_ms, ... }` ou erro de timeout.
+- `hover({selector})` (pointer/mouse over/enter/move); `scroll({selector?, direction?, amount?})`;
+  `press_key({key, selector?, modifiers?})`; `select_option({selector, value?, label?})`.
+- `screenshot({format?, quality?})`: captura a aba de contexto; se ela nao estiver ativa,
+  retorna erro claro; PNG/JPEG com quality.
+- Confirmacao de alto risco: `select_option` e `press_key` com `Enter`/`NumpadEnter`
+  confirmam; `get_page_context`, `extract_*`, `wait_for`, `scroll`, `hover`, `screenshot`,
+  `get_selected_elements` sao automaticos; `click`/`type submit`/`execute_script` mantem
+  a politica anterior.
+- Resultados/dados de pagina continuam nao-confiaveis (anti-injection no prompt);
+  `page.js` normaliza `{ error }` de roteamento para `{ success:false, error }`.
 
 ## Picker de elementos (Fase 6)
 

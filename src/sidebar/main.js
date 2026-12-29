@@ -891,6 +891,14 @@ function formatConfirmMessage(tc, parsedArgs, mcpToolInfo = {}) {
   }
   if (name === 'delete_skill') return `Excluir a skill "${parsedArgs.name}"?`;
   if (name === 'toggle_skill') return `${parsedArgs.enabled ? 'Ativar' : 'Desativar'} a skill "${parsedArgs.name}"?`;
+  if (name === 'select_option') {
+    const wanted = parsedArgs.value ?? parsedArgs.label;
+    return `Selecionar a opcao "${wanted}" em ${parsedArgs.selector}?`;
+  }
+  if (name === 'press_key') {
+    const where = parsedArgs.selector ? ` em ${parsedArgs.selector}` : '';
+    return `Pressionar ${parsedArgs.key}${where}?`;
+  }
   return `Executar ${name}?\n\n${JSON.stringify(parsedArgs, null, 2)}`;
 }
 

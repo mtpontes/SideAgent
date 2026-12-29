@@ -67,7 +67,7 @@ const HANDLERS = {
   // Se a API nao existe (Chrome < 135 ou toggle desligado), responde needFallback
   // e o content.js tenta o eval local como antes.
   [MSG.EXEC_SCRIPT](msg, sender, sendResponse) {
-    execInPage(msg.tabId || sender.tab?.id, msg.code).then(sendResponse);
+    execInPage(msg.tabId || sender.tab?.id, msg.code, msg.timeoutMs).then(sendResponse);
   },
 
   [MSG.US_CMD](msg, _sender, sendResponse) {

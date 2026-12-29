@@ -93,12 +93,14 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
 
 Definidas em `src/core/tools.js` (formato function-calling, usado pelo Ollama) e
 traduzidas para o formato Anthropic em `src/core/anthropic.js` (usado pelo Basalt):
-`get_page_context`, `execute_script`, `click`, `type`, `extract_text`, `screenshot`,
-`get_selected_elements` (elementos numerados do picker; tambem em `get_page_context`) e as
-tools de userscripts (`get_scripts`, `get_script`, `create_script`, `update_script`,
-`delete_script`, `toggle_script`, `check_update`, `apply_update`, `get_script_logs`),
-skills, MCP e helpers MCP, roteadas em `src/sidebar/tool-router.js`; mutacoes de
-userscript passam por confirmacao de alto risco (`confirmAction` em `agent.js`/`ui.js`).
+tools de pagina (`get_page_context`, `execute_script`, `click`, `type`, `extract_text`,
+`screenshot`, `get_selected_elements`, `wait_for`, `hover`, `press_key`, `scroll`,
+`select_option`, `extract_links`, `extract_table`), userscripts (`get_scripts`,
+`get_script`, `create_script`, `update_script`, `delete_script`, `toggle_script`,
+`check_update`, `apply_update`, `get_script_logs`), skills, MCP e helpers MCP, roteadas em
+`src/sidebar/tool-router.js`; `click`, `type` com submit, `select_option`, `press_key`
+com Enter e mutacoes de userscript/skill passam por confirmacao de alto risco
+(`confirmAction` em `agent.js`/`ui.js`); `execute_script` respeita `ui:autoExecuteScripts`.
 
 ## Persistencia do chat
 
