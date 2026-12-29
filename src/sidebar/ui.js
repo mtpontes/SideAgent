@@ -23,18 +23,24 @@ export function addMessage(role, content, extra) {
   const div = document.createElement('div');
   div.className = `message ${role}`;
 
-  if (role === 'agent') {
-    div.textContent = content;
-    if (extra?.screenshot) {
-      const img = document.createElement('img');
-      img.className = 'screenshot';
-      img.src = extra.screenshot;
-      img.alt = 'Screenshot da pagina';
-      div.appendChild(document.createElement('br'));
-      div.appendChild(img);
-    }
-  } else {
-    div.textContent = content;
+  if (role === 'user' || role === 'agent' || role === 'error') {
+    const label = document.createElement('div');
+    label.className = 'message-role';
+    label.textContent = role === 'user' ? 'Voce' : (role === 'agent' ? 'SideAgent' : 'Erro');
+    div.appendChild(label);
+  }
+
+  const body = document.createElement('div');
+  body.className = 'message-body';
+  body.textContent = content;
+  div.appendChild(body);
+
+  if (role === 'agent' && extra?.screenshot) {
+    const img = document.createElement('img');
+    img.className = 'screenshot';
+    img.src = extra.screenshot;
+    img.alt = 'Screenshot da pagina';
+    div.appendChild(img);
   }
 
   els.chat.appendChild(div);
@@ -47,8 +53,7 @@ export function setStatus(text) {
 
 export function setProcessing(val) {
   els.input.disabled = val;
-  // ponytail: durante o processamento o botao vira PARAR
-  els.sendBtn.textContent = val ? '■' : '➤';
+  // ponytail: durante o processamento o botao vira PARAR (icone alterna via CSS)
   els.sendBtn.title = val ? 'Parar' : 'Enviar';
   els.sendBtn.setAttribute('aria-label', val ? 'Parar' : 'Enviar');
   els.sendBtn.classList.toggle('btn-send-stop', Boolean(val));

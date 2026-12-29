@@ -65,6 +65,7 @@ async function init() {
   const params = new URLSearchParams(location.search);
   installUrl = params.get('url');
   if (!installUrl) {
+    sourceUrlEl.hidden = true;
     previewEl.textContent = 'URL do userscript ausente.';
     previewEl.classList.add('error');
     setStatus('Nao foi possivel identificar o arquivo .user.js.', true);

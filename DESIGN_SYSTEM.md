@@ -19,7 +19,8 @@ componentes daqui (CSS puro, sem framework/bundler/dependencias).
   com foco preso/restauracao/Esc/backdrop, `aria-live` em status/banners.
 - **Movimento discreto**: transicoes 120-160ms; tudo desligado em
   `prefers-reduced-motion: reduce`.
-- **Sem emojis/icones externos**: icones atuais sao caracteres unicode.
+- **Sem emojis/icones externos**: icones de UI sao SVG inline minimalista proprio
+  (`src/sidebar/icons.js`, sem biblioteca/dependencia).
 
 ## Arquivos
 
@@ -90,12 +91,17 @@ Contraste conferido (texto/fundo, texto/surface, texto/raised >= 4.5:1; accent/o
   modificador `.btn-small`; estados hover/focus/disabled.
 - Formularios: `.text-input`, `.code-editor`, `.select`, `input[type=checkbox]`,
   `input[type=file]`, `.field-label`.
-- Estrutura: `.script-card`, `.script-card-top`, `.script-name`, `.script-meta`,
-  `.script-actions`, `.scripts-toolbar`.
-- Feedback: `.banner` (`.error`), `.preview-box` (`.error`), `.muted`.
-- Navegacao: `.tabs` / `.tab` (`.active`), `.menu-list` / `.menu-row`.
+- Estrutura: `.script-card` (`.is-disabled`), `.script-card-top`, `.script-heading`,
+  `.script-title-row`, `.script-name`, `.script-meta`, `.script-actions`,
+  `.scripts-toolbar`, `.view-title`, `.section-title`, `.empty-state`, `.flex-spacer`.
+- Feedback: `.banner` (`.error`), `.preview-box` (`.error`), `.muted`, `.badge`
+  (`.badge-muted`), `.switch-input`/`.switch-label`.
+- Navegacao: `.tabs` / `.tab` (`.active`, segmentadas), `.menu-list` / `.menu-row`.
 - Modal: `.modal-overlay` (`.hidden`), `.modal-box`, `.modal-title`, `.modal-message`,
   `.modal-actions`; construido em `src/sidebar/ui.js` (`confirmDialog`/`cancelConfirm`).
+- Icones: `src/sidebar/icons.js` (`icon(name)`) gera SVG inline minimalista (16px,
+  `currentColor`) para acoes da sidebar/scripts (plus, refresh, edit, trash, arrowLeft,
+  save, download, check, alert, upload, globe); header usa SVGs inline equivalentes.
 
 Exemplo de botao + banner:
 
@@ -118,7 +124,8 @@ Exemplo de botao + banner:
    global em `base.css`.
 6. Tema: usar `initTheme()` (`src/shared/theme.js`) na entry da pagina; seletor no
    header da sidebar (`#theme-select`); instalacao herda via storage.
-7. Imagens/icones existentes: manter os PNGs atuais; icones de UI sao unicode.
+7. Imagens/icones existentes: manter os PNGs atuais; icones de UI usam SVG inline
+   minimalista (`src/sidebar/icons.js`).
 
 ## Checklist de QA visual
 

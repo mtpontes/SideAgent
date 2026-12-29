@@ -4,6 +4,7 @@ import { validateMatch } from '../core/userscript-match.js';
 import { chooseWorld, mapRunAt } from '../core/userscript-config.js';
 import { MSG } from '../shared/constants.js';
 import { els, confirmDialog } from './ui.js';
+import { icon } from './icons.js';
 
 const state = {
   mode: 'list',
@@ -158,14 +159,14 @@ function render() {
 function renderMenuCommands() {
   if (!state.menuCommands.length) return;
   const box = el('div', { class: 'script-card' },
-    el('div', { class: 'script-name', text: 'Comandos da pagina' }),
+    el('div', { class: 'section-title', text: 'Comandos da pagina' }),
   );
   const list = el('div', { class: 'menu-list' });
   for (const cmd of state.menuCommands) {
     const row = el('div', { class: 'menu-row' },
       el('span', { text: `${cmd.scriptName || cmd.scriptId}: ${cmd.caption}` }),
       el('button', {
-        class: 'btn-small',
+        class: 'btn-secondary btn-small',
         text: 'Executar',
         onclick: async () => {
           try {
@@ -187,15 +188,21 @@ function renderMenuCommands() {
 
 function renderList() {
   if (!state.scripts.length) {
-    contentEl.appendChild(el('div', { class: 'muted', text: 'Nenhum userscript instalado.' }));
+    contentEl.appendChild(el('div', { class: 'empty-state' },
+      icon('download'),
+      el('div', { class: 'section-title', text: 'Nenhum userscript instalado' }),
+      el('div', { class: 'muted', text: 'Clique em Instalar para adicionar um script por URL, arquivo ou codigo.' }),
+    ));
     return;
   }
   for (const s of state.scripts) {
-    const title = `${s.name || '(sem nome)'} ${s.version ? `v${s.version}` : ''}`;
+    const title = s.name || '(sem nome)';
     const checkbox = el('input', {
       type: 'checkbox',
+      class: 'switch-input',
       checked: s.enabled !== false,
       title: s.enabled !== false ? 'Desativar' : 'Ativar',
+      'aria-label': `${s.enabled !== false ? 'Desativar' : 'Ativar'} ${title}`,
       onchange: async (e) => {
         const want = e.target.checked;
         const ok = await confirmDialog({
@@ -215,10 +222,9 @@ function renderList() {
       },
     });
     const actions = el('div', { class: 'script-actions' },
-      el('button', { class: 'btn-small', text: 'Editar', onclick: () => openEditor(s.id) }),
+      el('button', { class: 'btn-secondary btn-small', onclick: () => openEditor(s.id) }, icon('edit'), 'Editar'),
       el('button', {
-        class: 'btn-small',
-        text: 'Remover',
+        class: 'btn-danger-ghost btn-small',
         onclick: async () => {
           const ok = await confirmDialog({
             title: 'Remover script',
@@ -236,12 +242,11 @@ function renderList() {
           }
           render();
         },
-      }),
+      }, icon('trash'), 'Remover'),
     );
     if (s.pendingUpdate) {
       actions.appendChild(el('button', {
-        class: 'btn-small btn-primary',
-        text: `Atualizar v${s.pendingUpdate.version}`,
+        class: 'btn-primary btn-small',
         onclick: async () => {
           const extra = s.pendingUpdate.sourceChanged ? '\n\nA origem do update mudou em relacao a instalacao.' : '';
           const ok = await confirmDialog({
@@ -260,13 +265,21 @@ function renderList() {
           }
           render();
         },
-      }));
+      }, icon('download'), `Atualizar v${s.pendingUpdate.version}`));
     }
-    const card = el('div', { class: 'script-card' },
+    const metaParts = [s.namespace || 'sem namespace'];
+    if (Array.isArray(s.matches) && s.matches.length) {
+      metaParts.push(`${s.matches.length} match${s.matches.length > 1 ? 'es' : ''}`);
+    }
+    if (s.pendingUpdate) metaParts.push(`update v${s.pendingUpdate.version} disponivel`);
+    const card = el('div', { class: `script-card${s.enabled === false ? ' is-disabled' : ''}` },
       el('div', { class: 'script-card-top' },
-        el('div', {},
-          el('div', { class: 'script-name', text: title }),
-          el('div', { class: 'script-meta', text: `${s.namespace || '(sem namespace)'}` }),
+        el('div', { class: 'script-heading' },
+          el('div', { class: 'script-title-row' },
+            el('div', { class: 'script-name', text: title }),
+            s.version ? el('span', { class: 'badge', text: `v${s.version}` }) : null,
+          ),
+          el('div', { class: 'script-meta', text: metaParts.join(' · '), title: (s.matches || []).join('\n') }),
         ),
         checkbox,
       ),
@@ -333,8 +346,7 @@ function renderEditor() {
     text: JSON.stringify(record.values || {}, null, 2),
   });
   const clearValues = el('button', {
-    class: 'btn-secondary',
-    text: 'Limpar valores GM',
+    class: 'btn-danger-ghost btn-small',
     onclick: async () => {
       const ok = await confirmDialog({
         title: 'Limpar valores GM',
@@ -351,21 +363,32 @@ function renderEditor() {
       }
       render();
     },
-  });
+  }, icon('trash'), 'Limpar valores');
   contentEl.append(
     el('div', { class: 'scripts-toolbar' },
-      el('button', { class: 'btn-secondary', text: 'Voltar', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }),
-      el('button', { class: 'btn-primary', text: 'Salvar', onclick: save }),
+      el('button', { class: 'btn-ghost btn-small', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }, icon('arrowLeft'), 'Voltar'),
+      el('h2', { class: 'view-title', text: 'Editar script' }),
+      el('span', { class: 'flex-spacer' }),
+      el('button', { class: 'btn-primary btn-small', onclick: save }, icon('save'), 'Salvar'),
     ),
-    el('div', { class: 'script-name', text: `${record.meta?.name || record.id} ${record.meta?.version ? `v${record.meta.version}` : ''}` }),
-    el('div', { class: 'muted', text: `ID: ${record.id}` }),
-    el('div', { class: 'field-label', text: 'Codigo (metadata + corpo)' }),
-    editor,
-    el('div', { class: 'field-label', text: 'Pre-visualizacao' }),
-    previewBox,
-    el('div', { class: 'field-label', text: 'Valores GM (storage do script)' }),
-    clearValues,
-    valuesBox,
+    el('div', { class: 'script-card' },
+      el('div', { class: 'script-title-row' },
+        el('div', { class: 'script-name', text: record.meta?.name || record.id }),
+        record.meta?.version ? el('span', { class: 'badge', text: `v${record.meta.version}` }) : null,
+      ),
+      el('div', { class: 'muted', text: `ID: ${record.id}` }),
+      el('div', { class: 'field-label', text: 'Codigo (metadata + corpo)' }),
+      editor,
+      el('div', { class: 'field-label', text: 'Pre-visualizacao' }),
+      previewBox,
+    ),
+    el('div', { class: 'script-card' },
+      el('div', { class: 'script-card-top' },
+        el('div', { class: 'section-title', text: 'Valores GM (storage do script)' }),
+        clearValues,
+      ),
+      valuesBox,
+    ),
   );
 }
 
@@ -465,17 +488,21 @@ function renderInstall() {
 
   contentEl.append(
     el('div', { class: 'scripts-toolbar' },
-      el('button', { class: 'btn-secondary', text: 'Cancelar', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }),
-      el('button', { class: 'btn-primary', text: 'Instalar', onclick: install }),
+      el('button', { class: 'btn-ghost btn-small', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }, icon('arrowLeft'), 'Voltar'),
+      el('h2', { class: 'view-title', text: 'Instalar userscript' }),
+      el('span', { class: 'flex-spacer' }),
+      el('button', { class: 'btn-primary btn-small', onclick: install }, icon('download'), 'Instalar'),
     ),
-    el('div', { class: 'field-label', text: 'Instalar por URL' }),
-    el('div', { class: 'scripts-toolbar' }, urlInput, el('button', { class: 'btn-secondary', text: 'Baixar', onclick: download })),
-    el('div', { class: 'field-label', text: 'Arquivo .user.js' }),
-    fileInput,
-    el('div', { class: 'field-label', text: 'Ou cole o codigo' }),
-    editor,
-    el('div', { class: 'field-label', text: 'Pre-visualizacao' }),
-    previewBox,
+    el('div', { class: 'script-card' },
+      el('div', { class: 'field-label', text: 'Instalar por URL' }),
+      el('div', { class: 'scripts-toolbar' }, urlInput, el('button', { class: 'btn-secondary btn-small', onclick: download }, icon('download'), 'Baixar')),
+      el('div', { class: 'field-label', text: 'Arquivo .user.js' }),
+      fileInput,
+      el('div', { class: 'field-label', text: 'Ou cole o codigo' }),
+      editor,
+      el('div', { class: 'field-label', text: 'Pre-visualizacao' }),
+      previewBox,
+    ),
   );
 }
 
@@ -484,15 +511,13 @@ export function initScriptsView() {
   if (!root) return;
   root.innerHTML = '';
   toolbar = el('div', { class: 'scripts-toolbar' },
-    el('button', { class: 'btn-primary', text: 'Instalar', onclick: openInstall }),
+    el('button', { class: 'btn-primary', onclick: openInstall }, icon('plus'), 'Instalar'),
     el('button', {
       class: 'btn-secondary',
-      text: 'Atualizar lista',
       onclick: async () => { await refresh(); },
-    }),
+    }, icon('refresh'), 'Atualizar'),
     el('button', {
       class: 'btn-secondary',
-      text: 'Checar updates',
       onclick: async () => {
         setBanner('Checando updates...');
         render();
@@ -512,11 +537,13 @@ export function initScriptsView() {
         }
         render();
       },
-    }),
+    }, icon('download'), 'Checar updates'),
   );
   autoInterceptInput = el('input', {
     type: 'checkbox',
+    class: 'switch-input',
     checked: state.autoIntercept,
+    'aria-label': 'Interceptar .user.js',
     onchange: async (e) => {
       const want = e.target.checked;
       try {
@@ -531,7 +558,7 @@ export function initScriptsView() {
       render();
     },
   });
-  toolbar.append(el('label', { class: 'muted' }, autoInterceptInput, ' Interceptar .user.js'));
+  toolbar.append(el('label', { class: 'muted switch-label' }, autoInterceptInput, el('span', { text: 'Interceptar .user.js' })));
   bannerEl = el('div', {});
   menuEl = el('div', {});
   contentEl = el('div', {});

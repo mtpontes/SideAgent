@@ -12,17 +12,28 @@
 <body>
   <div id="app">
     <header id="header">
-      <div id="header-info">
-        <span id="page-indicator">Nenhuma pagina conectada</span>
-        <div class="header-controls">
-          <select id="provider-select" class="select" title="Provider" aria-label="Provider"></select>
-          <select id="model-select" class="select" title="Modelo" aria-label="Modelo">
-            <option value="">Carregando...</option>
-          </select>
-          <select id="theme-select" class="select" title="Tema" aria-label="Tema"></select>
+      <div class="brand-row">
+        <div class="brand">
+          <img class="brand-icon" src="../../icons/icon32.png" alt="" width="20" height="20">
+          <span class="brand-name">SideAgent</span>
         </div>
+        <span id="page-indicator" title="Pagina atual">Nenhuma pagina conectada</span>
+        <button id="refresh-context" class="btn-icon" title="Atualizar contexto da pagina" aria-label="Atualizar contexto da pagina">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 0 1-15.36 6.36L3 16"></path>
+            <path d="M3 21v-5h5"></path>
+            <path d="M3 12a9 9 0 0 1 15.36-6.36L21 8"></path>
+            <path d="M21 3v5h-5"></path>
+          </svg>
+        </button>
       </div>
-      <button id="refresh-context" class="btn-icon" title="Atualizar contexto da pagina" aria-label="Atualizar contexto da pagina">&#x21bb;</button>
+      <div class="header-controls">
+        <select id="provider-select" class="select" title="Provider" aria-label="Provider"></select>
+        <select id="model-select" class="select" title="Modelo" aria-label="Modelo">
+          <option value="">Carregando...</option>
+        </select>
+        <select id="theme-select" class="select" title="Tema" aria-label="Tema"></select>
+      </div>
     </header>
 
     <nav id="tabs" class="tabs" role="tablist" aria-label="Secoes da extensao">
@@ -34,8 +45,18 @@
       <div id="chat" aria-live="polite"></div>
 
       <div id="input-area">
-        <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1" aria-label="Mensagem"></textarea>
-        <button id="send-btn" class="btn-primary btn-send" title="Enviar" aria-label="Enviar">&#x27A4;</button>
+        <div class="composer">
+          <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1" aria-label="Mensagem"></textarea>
+          <button id="send-btn" class="btn-primary btn-send" title="Enviar" aria-label="Enviar">
+            <svg class="icon icon-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 2 11 13"></path>
+              <path d="m22 2-7 20-4-9-9-4Z"></path>
+            </svg>
+            <svg class="icon icon-stop" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
+            </svg>
+          </button>
+        </div>
       </div>
     </div>
 

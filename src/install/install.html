@@ -11,12 +11,21 @@
 </head>
 <body>
   <main id="app">
-    <h1>Instalar userscript</h1>
-    <div id="source-url" class="muted" aria-live="polite"></div>
+    <header class="install-header">
+      <div class="brand">
+        <img class="brand-icon" src="../../icons/icon32.png" alt="" width="20" height="20">
+        <span class="brand-name">SideAgent</span>
+      </div>
+      <span class="badge badge-muted">Instalacao de userscript</span>
+    </header>
+    <div class="install-heading">
+      <h1>Instalar userscript</h1>
+      <div id="source-url" class="source-url muted" aria-live="polite"></div>
+    </div>
     <pre id="preview" class="preview-box" aria-label="Pre-visualizacao do userscript">Carregando...</pre>
     <div class="actions">
-      <button id="install-btn" class="btn-primary" type="button" disabled>Instalar</button>
       <button id="cancel-btn" class="btn-secondary" type="button">Cancelar</button>
+      <button id="install-btn" class="btn-primary" type="button" disabled>Instalar</button>
     </div>
     <div id="status" class="status muted" role="status" aria-live="polite"></div>
   </main>
