@@ -527,6 +527,32 @@ test('toolPolicy: deny bloqueia sem confirmar/executar; allow e ask funcionam', 
   assert.equal(asked.confirmed, 1);
 });
 
+test('turn stats: acumula usage por chamada, precifica e nao persiste usage no historico', async () => {
+  let step = 0;
+  const provider = {
+    id: 'anthropic',
+    async chat() {
+      step++;
+      if (step === 1) return { ...toolCallResponse('c1', 'click', '{"selector":"#a"}'), usage: { input_tokens: 1000, output_tokens: 100 } };
+      return { role: 'assistant', content: 'ok', usage: { input_tokens: 2000, output_tokens: 200 } };
+    },
+  };
+  const history = [{ role: 'user', content: 'x' }];
+  let stats = null;
+  await runAgentLoop({
+    provider, model: 'claude-sonnet-4', history,
+    executeTool: async () => ({ success: true }),
+    isCancelled: () => false,
+    hooks: { onTurnStats: (s) => { stats = s; } },
+  });
+  assert.equal(stats.input, 3000);
+  assert.equal(stats.output, 300);
+  assert.equal(stats.calls, 2);
+  assert.equal(stats.priced, true);
+  assert.ok(Math.abs(stats.cost - 0.0135) < 1e-9);
+  assert.equal(history.some((m) => 'usage' in m), false);
+});
+
 test('permissoes: tools de mutacao de skill sao de alto risco', () => {
   const call = (name) => ({ function: { name, arguments: '{}' } });
   assert.equal(isHighRiskToolCall(call('create_skill')), true);

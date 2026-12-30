@@ -7,6 +7,7 @@ import { providerErrorMessage } from '../core/provider-errors.js';
 import { isExtendedToolName } from '../core/tool-capability.js';
 import { validateScriptSafety } from '../core/script-validator.js';
 import { CACHEABLE_TOOLS, MUTATING_TOOLS } from '../core/tool-cache.js';
+import { estimateCost } from '../core/token-pricing.js';
 
 const HIGH_RISK_TOOLS = new Set([
   'execute_script',
@@ -87,11 +88,20 @@ export async function runAgentLoop({
     onProviderError = () => {},
     onContextBudget = () => {},
     onContextRetry = () => {},
+    onTurnStats = () => {},
   } = hooks;
 
   const contextRetryScales = [1, 0.75, 0.5];
   let contextRetryIndex = 0;
   let iteration = 0;
+  // Fase 13.2: tokens/custo acumulados do turno (usage do provider; sem usage,
+  // entrada estimada pelo orcamento de contexto quando ligado).
+  const turnStats = { input: 0, output: 0, total: 0, calls: 0, priced: true, estimated: false, cost: 0 };
+  let lastBudgetStats = null;
+  const emitTurnStats = () => {
+    if (!turnStats.calls) return;
+    try { onTurnStats({ providerId: provider?.id || '', model, ...turnStats, cost: turnStats.priced ? turnStats.cost : null }); } catch { /* ignore */ }
+  };
   // ponytail: guard contra loop — se o modelo repetir as mesmas tool calls, ele travou
   let prevToolSig = '';
 
@@ -125,11 +135,30 @@ export async function runAgentLoop({
         });
         messages = [{ role: 'system', content: built.systemPrompt }, ...built.messages];
         requestTools = built.tools;
+        lastBudgetStats = built.stats;
         try { onContextBudget(built.stats); } catch { /* ignore */ }
+      } else {
+        lastBudgetStats = null;
       }
 
       const msg = await provider.chat(messages, model, requestTools ? { tools: requestTools } : {});
       contextRetryIndex = 0;
+      // Fase 13.2: acumula usage e nao persiste o campo no historico salvo.
+      if (msg.usage) {
+        const priced = estimateCost(provider?.id, model, msg.usage);
+        turnStats.calls++;
+        turnStats.input += priced.input;
+        turnStats.output += priced.output;
+        turnStats.total += priced.total;
+        if (priced.priced) turnStats.cost += priced.cost; else turnStats.priced = false;
+        delete msg.usage;
+      } else if (lastBudgetStats?.estimatedInputTokens) {
+        turnStats.calls++;
+        turnStats.input += lastBudgetStats.estimatedInputTokens;
+        turnStats.total += lastBudgetStats.estimatedInputTokens;
+        turnStats.estimated = true;
+        turnStats.priced = false;
+      }
       history.push(msg);
 
       if (msg.tool_calls && msg.tool_calls.length > 0) {
@@ -227,6 +256,7 @@ export async function runAgentLoop({
 
       // Sem tool calls — resposta final
       prevToolSig = '';
+      emitTurnStats();
       onAssistant(msg.content || '');
       break;
     } catch (e) {
@@ -246,6 +276,7 @@ export async function runAgentLoop({
       } else {
         onError(`Erro: ${providerErrorMessage(e)}`);
       }
+      emitTurnStats();
       break;
     }
   }

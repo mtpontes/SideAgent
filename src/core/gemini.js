@@ -1,4 +1,5 @@
 // Conversao pura entre o formato interno e a API Gemini (generateContent).
+import { normalizeUsage } from './token-pricing.js';
 function geminiSchema(schema) {
   const src = schema && typeof schema === 'object' ? schema : {};
   const out = {};
@@ -99,5 +100,7 @@ export function fromGeminiResponse(data) {
   }
   const msg = { role: 'assistant', content };
   if (toolCalls.length) msg.tool_calls = toolCalls;
+  const usage = normalizeUsage(data?.usageMetadata);
+  if (usage) msg.usage = usage;
   return msg;
 }

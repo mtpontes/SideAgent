@@ -1,5 +1,6 @@
 // Conversao pura entre o formato interno (estilo OpenAI) e a API Anthropic usada pelo Basalt.
 // ponytail: sem SDK, sem cache/streaming — apenas o mapeamento minimo.
+import { normalizeUsage } from './token-pricing.js';
 
 export function toAnthropicTools(tools) {
   return tools.map(t => ({
@@ -90,6 +91,8 @@ export function fromAnthropicResponse(data) {
     }
     // ponytail: ignora thinking blocks
   }
+  const usage = normalizeUsage(data?.usage);
+  if (usage) msg.usage = usage;
 
   return msg;
 }

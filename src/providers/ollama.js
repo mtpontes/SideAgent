@@ -1,5 +1,6 @@
 // Provider Ollama (API nativa local) como adapter no contrato de providers.
 import { TOOLS } from '../core/tools.js';
+import { normalizeUsage } from '../core/token-pricing.js';
 import { providerFetchJson, providerHeaders, joinUrl } from './http.js';
 
 export async function listModelInfos(config, def) {
@@ -50,9 +51,11 @@ export async function chat(config, def, messages, model, options = {}) {
   });
   if (!data?.message) throw new Error(`${def.label} retornou resposta sem message`);
   const msg = data.message;
+  const usage = normalizeUsage(data);
   return {
     role: 'assistant',
     content: typeof msg.content === 'string' ? msg.content : '',
     ...(Array.isArray(msg.tool_calls) && msg.tool_calls.length ? { tool_calls: msg.tool_calls } : {}),
+    ...(usage ? { usage } : {}),
   };
 }

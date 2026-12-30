@@ -2,12 +2,15 @@
 import { TOOLS } from '../core/tools.js';
 import { extractContextWindowFromModelObject } from '../core/model-context.js';
 import { ProviderError, classifyProviderHttpError, redactText } from '../core/provider-errors.js';
+import { normalizeUsage } from '../core/token-pricing.js';
 import { providerFetchJson, providerHeaders, joinUrl } from './http.js';
 
 function extractMessage(data) {
   const msg = data?.choices?.[0]?.message;
   if (!msg) throw new ProviderError('PROVIDER_INVALID_RESPONSE', 'Resposta OpenAI-compatible sem choices[0].message');
   const out = { role: 'assistant', content: typeof msg.content === 'string' ? msg.content : (msg.content == null ? '' : JSON.stringify(msg.content)) };
+  const usage = normalizeUsage(data?.usage);
+  if (usage) out.usage = usage;
   if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) {
     out.tool_calls = msg.tool_calls.map((tc) => ({
       id: tc.id || `call_${Math.random().toString(36).slice(2, 10)}`,

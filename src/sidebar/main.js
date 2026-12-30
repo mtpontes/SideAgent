@@ -39,6 +39,7 @@ import { initTheme } from '../shared/theme.js';
 import { MSG, PAGE_CONTEXT_PREFIX, LIMITS, STORAGE_KEYS } from '../shared/constants.js';
 import { TOOLS, SYSTEM_PROMPT } from '../core/tools.js';
 import { validateScriptSafety } from '../core/script-validator.js';
+import { formatCost } from '../core/token-pricing.js';
 import { createToolCache } from '../core/tool-cache.js';
 import { buildSkillsIndex } from '../core/skills.js';
 import { getEnabledSkills, listSkills } from './skills-store.js';
@@ -75,6 +76,7 @@ let lastContextSignature = '';
 let contextEnabled = false;
 let discoveredModelMeta = new Map();
 let lastContextStats = null;
+let lastTurnStats = null;
 let pickerActive = false;
 let selectedElements = [];
 const toolCache = createToolCache();
@@ -815,8 +817,15 @@ function previewContextStats(meta) {
 function updateContextMeter(stats) {
   const el = els.contextMeter;
   if (!el) return;
-  if (!contextEnabled || !currentModel) {
+  if (!currentModel || (!contextEnabled && !lastTurnStats)) {
     el.hidden = true;
+    return;
+  }
+  if (!contextEnabled) {
+    const t = lastTurnStats;
+    el.textContent = `Turno: ${formatTokenCount(t.input)} in / ${formatTokenCount(t.output)} out${t.estimated ? ' (entrada estimada)' : ''}${t.priced && formatCost(t.cost) ? ` ? ~${formatCost(t.cost)}` : ''}`;
+    el.hidden = false;
+    el.classList.remove('is-over', 'is-warning');
     return;
   }
   const meta = resolveCurrentModelMeta();
@@ -826,6 +835,10 @@ function updateContextMeter(stats) {
   if (!st) { el.hidden = true; return; }
   const pct = Math.round((Number(st.utilization) || 0) * 100);
   const parts = [`Contexto: ~${formatTokenCount(st.estimatedInputTokens)} / ${formatTokenCount(st.inputBudget)} (${pct}%)`];
+  if (lastTurnStats) {
+    const t = lastTurnStats;
+    parts.push(`Turno: ${formatTokenCount(t.input)} in / ${formatTokenCount(t.output)} out${t.estimated ? ' (est.)' : ''}${t.priced && formatCost(t.cost) ? ` ~${formatCost(t.cost)}` : ''}`);
+  }
   if (st.omittedMessages > 0) parts.push(`${st.omittedMessages} msgs fora`);
   if (st.source === 'fallback') parts.push('janela estimada');
   el.textContent = parts.join(' ? ');
@@ -1172,6 +1185,7 @@ function formatConfirmMessage(tc, parsedArgs, mcpToolInfo = {}) {
 }
 
 async function processUserMessage(userText) {
+  lastTurnStats = null;
   ui.setProcessing(true);
   chatsView.setBusy(true);
   elementsView.setBusy(true);
@@ -1252,6 +1266,10 @@ async function processUserMessage(userText) {
         },
         onContextRetry: ({ scale }) => {
           ui.setStatus(`Contexto excedido pelo modelo; reduzindo orcamento (${Math.round(scale * 100)}%)`);
+        },
+        onTurnStats: (stats) => {
+          lastTurnStats = stats;
+          refreshContextUi();
         },
         onToolCalls: () => { markRuntimeToolUse(providerId, currentModel, endpoint).then(() => syncCapabilityStatus()).catch(() => {}); },
         onProviderError: (e) => {
