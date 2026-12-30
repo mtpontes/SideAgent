@@ -40,6 +40,7 @@ import { MSG, PAGE_CONTEXT_PREFIX, LIMITS, STORAGE_KEYS } from '../shared/consta
 import { TOOLS, SYSTEM_PROMPT } from '../core/tools.js';
 import { validateScriptSafety } from '../core/script-validator.js';
 import { formatCost } from '../core/token-pricing.js';
+import { formatActivityEntry, truncateThinking } from '../core/activity.js';
 import { createToolCache } from '../core/tool-cache.js';
 import { buildSkillsIndex } from '../core/skills.js';
 import { getEnabledSkills, listSkills } from './skills-store.js';
@@ -1209,6 +1210,7 @@ function formatConfirmMessage(tc, parsedArgs, mcpToolInfo = {}) {
 
 async function processUserMessage(userText) {
   lastTurnStats = null;
+  ui.resetActivity();
   ui.setProcessing(true);
   chatsView.setBusy(true);
   elementsView.setBusy(true);
@@ -1302,6 +1304,8 @@ async function processUserMessage(userText) {
           lastTurnStats = stats;
           refreshContextUi();
         },
+        onThinking: (text) => ui.addActivityEntry(`Pensamento: ${truncateThinking(text)}`),
+        onToolResult: (entry) => ui.addActivityEntry(formatActivityEntry(entry)),
         onToolCalls: () => { markRuntimeToolUse(providerId, currentModel, endpoint).then(() => syncCapabilityStatus()).catch(() => {}); },
         onProviderError: (e) => {
           if (e?.code === 'TOOLS_UNSUPPORTED') {

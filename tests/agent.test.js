@@ -553,6 +553,32 @@ test('turn stats: acumula usage por chamada, precifica e nao persiste usage no h
   assert.equal(history.some((m) => 'usage' in m), false);
 });
 
+test('atividade: onToolResult resume execucao e onThinking propaga pensamento', async () => {
+  let step = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return { ...toolCallResponse('c1', 'click', '{"selector":"#a"}'), thinking: 'vou clicar no botao' };
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  const results = [];
+  const thoughts = [];
+  await runAgentLoop({
+    provider, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => ({ success: true }),
+    isCancelled: () => false,
+    hooks: { onToolResult: (e) => results.push(e), onThinking: (t) => thoughts.push(t) },
+  });
+  assert.deepEqual(thoughts, ['vou clicar no botao']);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].name, 'click');
+  assert.equal(results[0].summary, 'ok');
+  assert.equal(results[0].success, true);
+  assert.ok(Number.isFinite(results[0].durationMs));
+});
+
 test('permissoes: tools de mutacao de skill sao de alto risco', () => {
   const call = (name) => ({ function: { name, arguments: '{}' } });
   assert.equal(isHighRiskToolCall(call('create_skill')), true);

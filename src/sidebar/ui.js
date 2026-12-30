@@ -136,6 +136,30 @@ export function addMessage(role, content, extra) {
   els.chat.scrollTop = els.chat.scrollHeight;
 }
 
+// Fase 13.3: trilha de atividade — card colapsavel (fechado por padrao),
+// apenas display; nada disso entra no historico salvo.
+let activityCard = null;
+export function resetActivity() {
+  activityCard?.remove();
+  activityCard = null;
+}
+export function addActivityEntry(text) {
+  if (!activityCard || !activityCard.isConnected) {
+    activityCard = document.createElement('details');
+    activityCard.className = 'message activity';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Atividade';
+    const list = document.createElement('ul');
+    activityCard.append(summary, list);
+    els.chat.appendChild(activityCard);
+  }
+  const list = activityCard.querySelector('ul');
+  const li = document.createElement('li');
+  li.textContent = text;
+  list.appendChild(li);
+  els.chat.scrollTop = els.chat.scrollHeight;
+}
+
 export function setStatus(text) {
   const clean = text || '';
   els.status.textContent = clean;

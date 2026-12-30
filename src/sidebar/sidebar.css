@@ -561,6 +561,16 @@
   border-color: var(--color-danger);
   color: var(--color-danger);
 }
+.message.activity {
+  align-self: flex-start;
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  white-space: normal;
+}
+.message.activity summary { cursor: pointer; font-weight: 600; }
+.message.activity ul { margin: var(--space-3) 0 0; padding-left: var(--space-5); font-family: var(--font-mono); }
 .message .screenshot {
   display: block;
   max-width: 100%;

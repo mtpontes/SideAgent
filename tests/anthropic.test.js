@@ -76,7 +76,7 @@ test('toAnthropicMessages nao mescla tool_result com user message comum seguinte
   assert.equal(out[1].content, 'proximo');
 });
 
-test('fromAnthropicResponse normaliza texto, tool_use e ignora thinking', () => {
+test('fromAnthropicResponse normaliza texto, tool_use e preserva thinking', () => {
   const msg = fromAnthropicResponse({
     content: [
       { type: 'thinking', thinking: 'segredo' },
@@ -89,10 +89,19 @@ test('fromAnthropicResponse normaliza texto, tool_use e ignora thinking', () => 
   assert.deepEqual(msg, {
     role: 'assistant',
     content: 'vou clicar',
+    thinking: 'segredo',
     tool_calls: [{
       id: 'toolu_1',
       type: 'function',
       function: { name: 'click', arguments: '{"selector":"#b"}' },
     }],
   });
+});
+
+test('toAnthropicMessages reemite thinking antes do texto', () => {
+  const { messages } = toAnthropicMessages([{ role: 'assistant', content: 'oi', thinking: 'pensando' }]);
+  assert.deepEqual(messages[0].content, [
+    { type: 'thinking', thinking: 'pensando' },
+    { type: 'text', text: 'oi' },
+  ]);
 });

@@ -8,6 +8,7 @@ import { isExtendedToolName } from '../core/tool-capability.js';
 import { validateScriptSafety } from '../core/script-validator.js';
 import { CACHEABLE_TOOLS, MUTATING_TOOLS } from '../core/tool-cache.js';
 import { estimateCost } from '../core/token-pricing.js';
+import { summarizeToolResult } from '../core/activity.js';
 
 const HIGH_RISK_TOOLS = new Set([
   'execute_script',
@@ -89,6 +90,8 @@ export async function runAgentLoop({
     onContextBudget = () => {},
     onContextRetry = () => {},
     onTurnStats = () => {},
+    onThinking = () => {},
+    onToolResult = () => {},
   } = hooks;
 
   const contextRetryScales = [1, 0.75, 0.5];
@@ -143,6 +146,9 @@ export async function runAgentLoop({
 
       const msg = await provider.chat(messages, model, requestTools ? { tools: requestTools } : {});
       contextRetryIndex = 0;
+      // Fase 13.3: thinking e transiente (display); permanece no historico em
+      // memoria para a ida e volta Anthropic, mas sanitizeHistory o remove do salvo.
+      if (msg.thinking) { try { onThinking(msg.thinking); } catch { /* ignore */ } }
       // Fase 13.2: acumula usage e nao persiste o campo no historico salvo.
       if (msg.usage) {
         const priced = estimateCost(provider?.id, model, msg.usage);
@@ -209,6 +215,7 @@ export async function runAgentLoop({
           }
 
           let result;
+          const startedAt = Date.now();
           if (toolCache && CACHEABLE_TOOLS.has(name)) {
             const cached = toolCache.get(tc, toolCacheTabId);
             if (cached !== undefined && cached && typeof cached === 'object' && !Array.isArray(cached)) {
@@ -225,6 +232,16 @@ export async function runAgentLoop({
             result = await executeTool(tc);
           }
           if (toolCache && MUTATING_TOOLS.has(name)) toolCache.invalidateTab(toolCacheTabId);
+          // Fase 13.3: trilha de atividade (resumo apenas, sem payload bruto)
+          try {
+            onToolResult({
+              name,
+              args: parsedArgs,
+              summary: summarizeToolResult(name, result),
+              success: !(result?.success === false || result?.error),
+              durationMs: Date.now() - startedAt,
+            });
+          } catch { /* ignore */ }
 
           if (result?.screenshot) {
             history.push({
