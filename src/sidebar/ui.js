@@ -16,6 +16,8 @@ export const els = {
   autoInterceptInput: document.getElementById('auto-intercept'),
   autoExecuteScriptsInput: document.getElementById('auto-execute-scripts'),
   autoSaveScriptsInput: document.getElementById('auto-save-scripts'),
+  devModeInput: document.getElementById('dev-mode'),
+  devReloadBtn: document.getElementById('dev-reload'),
   elementPickToggle: document.getElementById('element-pick-toggle'),
   elementPickLabel: document.getElementById('element-pick-label'),
   elementPickState: document.getElementById('element-pick-state'),

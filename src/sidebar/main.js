@@ -35,7 +35,7 @@ import {
 import { resolveModelMeta, buildContextBudget, formatTokenCount, DEFAULT_MAX_OUTPUT } from '../core/model-context.js';
 import { normalizeSelections } from '../core/element-selection.js';
 import { initTheme } from '../shared/theme.js';
-import { MSG, PAGE_CONTEXT_PREFIX, LIMITS } from '../shared/constants.js';
+import { MSG, PAGE_CONTEXT_PREFIX, LIMITS, STORAGE_KEYS } from '../shared/constants.js';
 import { TOOLS, SYSTEM_PROMPT } from '../core/tools.js';
 import { buildSkillsIndex } from '../core/skills.js';
 import { getEnabledSkills, listSkills } from './skills-store.js';
@@ -1034,6 +1034,30 @@ async function initSettings() {
       if (!providerId || !model) return;
       await clearCapability(providerId, model, providerEndpoint(providerId));
       await syncCapabilityStatus();
+    });
+  }
+
+  if (els.devModeInput) {
+    const applyDevMode = (enabled) => {
+      els.devModeInput.checked = enabled;
+      if (els.devReloadBtn) els.devReloadBtn.hidden = !enabled;
+    };
+    els.devModeInput.addEventListener('change', async () => {
+      try {
+        await chrome.storage.local.set({ [STORAGE_KEYS.DEV_SHOW_RELOAD]: els.devModeInput.checked });
+      } catch { /* ignore */ }
+      applyDevMode(els.devModeInput.checked);
+    });
+    try {
+      const data = await chrome.storage.local.get(STORAGE_KEYS.DEV_SHOW_RELOAD);
+      applyDevMode(data[STORAGE_KEYS.DEV_SHOW_RELOAD] === true);
+    } catch {
+      applyDevMode(false);
+    }
+  }
+  if (els.devReloadBtn) {
+    els.devReloadBtn.addEventListener('click', () => {
+      chrome.runtime.reload();
     });
   }
 

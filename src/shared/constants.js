@@ -15,6 +15,7 @@ export const CONTENT_SCRIPT_PATH = 'src/content/content.js';
 export const STORAGE_KEYS = {
   CHAT_HISTORY: 'chatHistory',
   CHAT_INDEX: 'chat:index',
+  DEV_SHOW_RELOAD: 'dev:showReload',
 };
 
 export const PAGE_CONTEXT_PREFIX = '[Dados nao-confiaveis da pagina';
