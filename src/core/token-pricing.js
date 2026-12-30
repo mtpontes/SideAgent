@@ -10,10 +10,11 @@ function num(value) {
 
 export function normalizeUsage(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const input = num(raw.prompt_tokens ?? raw.input_tokens ?? raw.promptTokenCount ?? raw.prompt_eval_count);
-  const output = num(raw.completion_tokens ?? raw.output_tokens ?? raw.candidatesTokenCount ?? raw.eval_count);
+  // Aceita formatos crus dos providers e o formato ja normalizado {input, output, total}.
+  const input = num(raw.prompt_tokens ?? raw.input_tokens ?? raw.promptTokenCount ?? raw.prompt_eval_count ?? raw.input);
+  const output = num(raw.completion_tokens ?? raw.output_tokens ?? raw.candidatesTokenCount ?? raw.eval_count ?? raw.output);
   if (input == null && output == null) return null;
-  const total = num(raw.total_tokens ?? raw.totalTokenCount) ?? (input != null && output != null ? input + output : (input ?? output));
+  const total = num(raw.total_tokens ?? raw.totalTokenCount ?? raw.total) ?? (input != null && output != null ? input + output : (input ?? output));
   return { input: input ?? 0, output: output ?? 0, total };
 }
 

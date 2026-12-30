@@ -95,6 +95,7 @@ export async function runAgentLoop({
     onToolResult = () => {},
   } = hooks;
 
+  const cacheTabId = () => (typeof toolCacheTabId === 'function' ? toolCacheTabId() : toolCacheTabId);
   const contextRetryScales = [1, 0.75, 0.5];
   let contextRetryIndex = 0;
   let iteration = 0;
@@ -153,11 +154,13 @@ export async function runAgentLoop({
       // Fase 13.2: acumula usage e nao persiste o campo no historico salvo.
       if (msg.usage) {
         const priced = estimateCost(provider?.id, model, msg.usage);
-        turnStats.calls++;
-        turnStats.input += priced.input;
-        turnStats.output += priced.output;
-        turnStats.total += priced.total;
-        if (priced.priced) turnStats.cost += priced.cost; else turnStats.priced = false;
+        if (priced) {
+          turnStats.calls++;
+          turnStats.input += priced.input;
+          turnStats.output += priced.output;
+          turnStats.total += priced.total;
+          if (priced.priced) turnStats.cost += priced.cost; else turnStats.priced = false;
+        }
         delete msg.usage;
       } else if (lastBudgetStats?.estimatedInputTokens) {
         turnStats.calls++;
@@ -218,7 +221,7 @@ export async function runAgentLoop({
           let result;
           const startedAt = Date.now();
           if (toolCache && CACHEABLE_TOOLS.has(name)) {
-            const cached = toolCache.get(tc, toolCacheTabId);
+            const cached = toolCache.get(tc, cacheTabId());
             if (cached !== undefined && cached && typeof cached === 'object' && !Array.isArray(cached)) {
               result = { ...cached, cached: true };
             } else {
@@ -226,13 +229,13 @@ export async function runAgentLoop({
               // ponytail: erro nao e cacheado -- resultado so entra se for objeto
               // sem campo de erro (muitas tools retornam payload puro).
               if (result && typeof result === 'object' && !Array.isArray(result) && !('error' in result)) {
-                toolCache.set(tc, toolCacheTabId, result);
+                toolCache.set(tc, cacheTabId(), result);
               }
             }
           } else {
             result = await executeTool(tc);
           }
-          if (toolCache && MUTATING_TOOLS.has(name)) toolCache.invalidateTab(toolCacheTabId);
+          if (toolCache && MUTATING_TOOLS.has(name)) toolCache.invalidateTab(cacheTabId());
           // Fase 13.3: trilha de atividade (resumo apenas, sem payload bruto)
           try {
             onToolResult({

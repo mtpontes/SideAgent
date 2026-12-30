@@ -485,6 +485,34 @@ test('permissoes automaticas ignoram confirmacao apenas para as tools liberadas'
   assert.equal(executed, 1);
 });
 
+test('modo seguro no loop: auto-execute nao pula confirmacao de codigo sensivel', async () => {
+  const run = async (safeMode) => {
+    let step = 0;
+    let confirmed = 0;
+    let executed = 0;
+    const provider = {
+      id: 'fake',
+      async chat() {
+        step++;
+        if (step === 1) return toolCallResponse('c1', 'execute_script', '{"code":"fetch(\\"https://x\\")"}');
+        return { role: 'assistant', content: 'ok' };
+      },
+    };
+    await runAgentLoop({
+      provider,
+      model: 'm',
+      history: [{ role: 'user', content: 'x' }],
+      executeTool: async () => { executed++; return { success: true }; },
+      isCancelled: () => false,
+      permissions: { allowAutoExecute: true, safeMode },
+      confirmAction: async () => { confirmed++; return true; },
+    });
+    return { confirmed, executed };
+  };
+  assert.deepEqual(await run(true), { confirmed: 1, executed: 1 });
+  assert.deepEqual(await run(false), { confirmed: 0, executed: 1 });
+});
+
 test('toolPolicy: deny bloqueia sem confirmar/executar; allow e ask funcionam', async () => {
   const run = async (policy) => {
     let step = 0;
@@ -551,6 +579,52 @@ test('turn stats: acumula usage por chamada, precifica e nao persiste usage no h
   assert.equal(stats.priced, true);
   assert.ok(Math.abs(stats.cost - 0.0135) < 1e-9);
   assert.equal(history.some((m) => 'usage' in m), false);
+});
+
+test('turn stats: aceita usage ja normalizado pelos adapters sem quebrar', async () => {
+  const provider = {
+    id: 'anthropic',
+    async chat() {
+      return { role: 'assistant', content: 'ok', usage: { input: 1000, output: 100, total: 1100 } };
+    },
+  };
+  let stats = null;
+  await runAgentLoop({
+    provider, model: 'claude-sonnet-4', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => ({ success: true }),
+    isCancelled: () => false,
+    hooks: { onTurnStats: (s) => { stats = s; } },
+  });
+  assert.equal(stats.input, 1000);
+  assert.equal(stats.output, 100);
+  assert.equal(stats.priced, true);
+  assert.ok(stats.cost > 0);
+});
+
+test('cache de tool results: tabId dinamico apos troca de contexto nao reutiliza cache de outra aba', async () => {
+  const { createToolCache } = await import('../src/core/tool-cache.js');
+  const toolCache = createToolCache();
+  let tab = 1;
+  let step = 0;
+  let executed = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return toolCallResponse('c1', 'extract_text', '{"selector":"h1"}');
+      if (step === 2) return toolCallResponse('c2', 'wait_for', '{"text":"x"}');
+      if (step === 3) return toolCallResponse('c3', 'extract_text', '{"selector":"h1"}');
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  await runAgentLoop({
+    provider, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => { executed++; if (executed === 2) tab = 2; return { text: 'ok' }; },
+    toolCache,
+    toolCacheTabId: () => tab,
+    isCancelled: () => false,
+  });
+  assert.equal(executed, 3);
 });
 
 test('atividade: onToolResult resume execucao e onThinking propaga pensamento', async () => {

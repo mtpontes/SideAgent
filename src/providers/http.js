@@ -3,10 +3,16 @@ import { ProviderError, classifyProviderHttpError, redactText } from '../core/pr
 import { createRateLimiter, parseRetryAfter, backoffDelay, parseRateLimitHeaders } from '../core/rate-limiter.js';
 
 // Fase 16.2: um limitador de janela deslizante por origem+label (memoria do SW).
+// Recria o limitador quando o limite configuravel muda.
 const limiters = new Map();
 function limiterFor(key, rateLimit) {
-  if (!limiters.has(key)) limiters.set(key, createRateLimiter(rateLimit));
-  return limiters.get(key);
+  const maxRequests = rateLimit.maxRequests;
+  const windowMs = rateLimit.windowMs ?? 60000;
+  const current = limiters.get(key);
+  if (current && current.maxRequests === maxRequests && current.windowMs === windowMs) return current.limiter;
+  const limiter = createRateLimiter({ maxRequests, windowMs });
+  limiters.set(key, { limiter, maxRequests, windowMs });
+  return limiter;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

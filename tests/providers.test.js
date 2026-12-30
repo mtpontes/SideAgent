@@ -109,6 +109,39 @@ test('Gemini adapter: listModels/chat com x-goog-api-key no header', async () =>
   });
 });
 
+test('thinking transiente nao vai no body de OpenAI-compatible nem Ollama', async () => {
+  const bodies = [];
+  const history = [{ role: 'user', content: 'oi' }, { role: 'assistant', content: 'ok', thinking: 'segredo' }];
+  await withFetch(async (url, init) => {
+    bodies.push(JSON.parse(init.body));
+    if (url.endsWith('/api/chat')) return jsonRes({ message: { role: 'assistant', content: 'ok' } });
+    return jsonRes({ choices: [{ message: { role: 'assistant', content: 'ok' } }] });
+  }, async () => {
+    await openaiChat({ baseUrl: 'https://api.example.com/v1', apiKey: 'k', headers: {}, timeoutMs: 5000 }, { label: 'OpenAI' }, history, 'm', { tools: [] });
+    await ollamaChat({ baseUrl: 'http://localhost:11434', apiKey: '', headers: {}, timeoutMs: 5000 }, { label: 'Ollama' }, history, 'm', { tools: [] });
+  });
+  assert.equal('thinking' in bodies[0].messages[1], false);
+  assert.equal('thinking' in bodies[1].messages[1], false);
+});
+
+test('HTTP 429 no POST faz retry com rateLimit habilitado e respeita Retry-After', async () => {
+  let calls = 0;
+  await withFetch(async () => {
+    calls++;
+    if (calls === 1) return new Response('{}', { status: 429, headers: { 'Retry-After': '0' } });
+    return jsonRes({ choices: [{ message: { role: 'assistant', content: 'ok' } }], usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } });
+  }, async () => {
+    const config = {
+      baseUrl: 'https://api.example.com/v1', apiKey: 'k', headers: {}, timeoutMs: 5000,
+      rateLimit: { enabled: true, maxRequests: 20, windowMs: 60000, maxRetries: 2, retryBaseMs: 1, retryMaxMs: 5 },
+    };
+    const msg = await openaiChat(config, { label: 'OpenAI' }, [{ role: 'user', content: 'oi' }], 'm', { tools: [] });
+    assert.equal(msg.content, 'ok');
+    assert.deepEqual(msg.usage, { input: 10, output: 2, total: 12 });
+  });
+  assert.equal(calls, 2);
+});
+
 test('Ollama adapter: /api/tags e /api/chat com tools/options', async () => {
   const calls = [];
   await withFetch(async (url, init) => {

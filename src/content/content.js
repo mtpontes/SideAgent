@@ -708,9 +708,14 @@
     // Executa JavaScript arbitrario na pagina (aguarda Promise, serializa resultado).
     async execute_script({ code, timeout_ms }) {
       const timeoutMs = clampNumber(timeout_ms, 100, 15000, 5000);
-      // Fase 14.3: snapshot limitado do body antes da execucao (desfazer best-effort)
-      const snapshot = document.body ? String(document.body.innerHTML).slice(0, UNDO_SNAPSHOT_LIMIT) : null;
-      const recordSnapshot = () => { if (snapshot != null) recordUndo({ type: 'snapshot', html: snapshot, truncated: document.body?.innerHTML.length > UNDO_SNAPSHOT_LIMIT }); };
+      // Fase 14.3: snapshot do body antes da execucao (desfazer best-effort).
+      // Snapshot incompleto nao e restauravel (restaurar HTML truncado quebraria a pagina).
+      const fullSnapshot = document.body ? String(document.body.innerHTML) : null;
+      const snapshot = fullSnapshot != null && fullSnapshot.length <= UNDO_SNAPSHOT_LIMIT ? fullSnapshot : null;
+      const recordSnapshot = () => {
+        if (fullSnapshot == null) return;
+        recordUndo({ type: 'snapshot', html: snapshot, truncated: snapshot == null });
+      };
       let reason = null;
       try {
         const resp = await chrome.runtime.sendMessage({ type: 'EXEC_SCRIPT', code, timeoutMs });
@@ -745,9 +750,12 @@
         return { success: true, undone: entry.type, selector: entry.selector };
       }
       if (entry.type === 'snapshot') {
+        if (entry.truncated || entry.html == null) {
+          return { success: false, error: 'Snapshot do body excedeu o limite; nao e possivel restaurar com seguranca', undone: 'snapshot' };
+        }
         if (!document.body) return { success: false, error: 'Sem body para restaurar' };
         document.body.innerHTML = entry.html;
-        return { success: true, undone: 'snapshot', truncated: Boolean(entry.truncated) };
+        return { success: true, undone: 'snapshot' };
       }
       return { success: false, error: `Acao ${entry.type} nao e reversivel`, undone: entry.type };
     },

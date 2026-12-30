@@ -120,6 +120,7 @@ function setActiveChatState(chat) {
   activeChatId = chat?.id || null;
   conversationHistory = Array.isArray(chat?.messages) ? chat.messages : [];
   lastContextSignature = '';
+  lastTurnStats = null;
   if (chat) chatsView.setActiveTitle(chat.title);
 }
 
@@ -540,6 +541,7 @@ async function updateActiveTab() {
 async function switchContextTab(tabId) {
   const previousTabId = currentTabId;
   if (previousTabId) toolCache.invalidateTab(previousTabId);
+  toolCache.invalidateTab(tabId);
   if (previousTabId && previousTabId !== tabId && pickerActive) {
     try { await sendToPage(previousTabId, 'stop_element_pick'); } catch { /* ignore */ }
   }
@@ -554,6 +556,7 @@ async function switchContextTab(tabId) {
 async function followActiveTab() {
   contextPinned = false;
   await updateActiveTab();
+  toolCache.invalidateTab(currentTabId);
   await refreshPageContext({ silent: true, force: true });
 }
 
@@ -593,7 +596,7 @@ async function refreshPageContext({ silent = false, force = false } = {}) {
     if (Array.isArray(ctx.selectedElements) || typeof ctx.pickerActive === 'boolean') {
       applyPickerState(Boolean(ctx.pickerActive), ctx.selectedElements || []);
     }
-    if (force) lastContextSignature = '';
+    if (force) { lastContextSignature = ''; toolCache.invalidateTab(currentTabId); }
     if (replacePageContext(ctx)) await persistActiveChat(chatId, conversationHistory);
     if (!silent) {
       ui.setStatus('Contexto atualizado');
@@ -1205,6 +1208,9 @@ function formatConfirmMessage(tc, parsedArgs, mcpToolInfo = {}) {
     const where = parsedArgs.selector ? ` em ${parsedArgs.selector}` : '';
     return `Pressionar ${parsedArgs.key}${where}?`;
   }
+  if (name === 'undo_last_action') {
+    return 'Desfazer a ultima acao do agente nesta aba (type/select_option/execute_script)? Click nao e reversivel.';
+  }
   return `Executar ${name}?\n\n${JSON.stringify(parsedArgs, null, 2)}`;
 }
 
@@ -1272,7 +1278,7 @@ async function processUserMessage(userText) {
         },
       }),
       toolCache,
-      toolCacheTabId: currentTabId,
+      toolCacheTabId: () => currentTabId,
       isCancelled: () => cancelRequested,
       permissions: {
         allowAutoExecute: autoExecuteScripts,
@@ -1353,6 +1359,7 @@ els.modelSelect.addEventListener('change', async () => {
     await saveLastProviderModel(els.providerSelect.value, currentModel);
   }
   lastContextStats = null;
+  lastTurnStats = null;
   syncContextOverrideFields();
   refreshContextUi();
   if (els.contextDiagnosticOutput && !els.contextDiagnosticOutput.hidden) void renderContextDiagnostic();

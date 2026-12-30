@@ -11,6 +11,7 @@ export const CACHEABLE_TOOLS = new Set([
 
 export const MUTATING_TOOLS = new Set([
   'click', 'type', 'execute_script', 'select_option', 'press_key', 'hover', 'scroll',
+  'undo_last_action',
   'create_script', 'update_script', 'delete_script', 'toggle_script', 'apply_update',
 ]);
 

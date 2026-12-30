@@ -41,7 +41,8 @@ export async function listModels(config, def) {
 
 export async function chat(config, def, messages, model, options = {}) {
   const tools = options.tools ?? TOOLS;
-  const payload = { model, messages, stream: false };
+  // Fase 13.3: thinking e transiente de display; nao vai no body do provider
+  const payload = { model, messages: messages.map(({ thinking, ...rest }) => rest), stream: false };
   if (Array.isArray(tools) && tools.length) payload.tools = tools;
   if (options.maxTokens) payload.options = { num_predict: options.maxTokens };
   const url = joinUrl(config.baseUrl, '/api/chat');
