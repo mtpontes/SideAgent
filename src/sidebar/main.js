@@ -37,6 +37,7 @@ import { normalizeSelections } from '../core/element-selection.js';
 import { initTheme } from '../shared/theme.js';
 import { MSG, PAGE_CONTEXT_PREFIX, LIMITS, STORAGE_KEYS } from '../shared/constants.js';
 import { TOOLS, SYSTEM_PROMPT } from '../core/tools.js';
+import { validateScriptSafety } from '../core/script-validator.js';
 import { buildSkillsIndex } from '../core/skills.js';
 import { getEnabledSkills, listSkills } from './skills-store.js';
 import { providerErrorMessage } from '../core/provider-errors.js';
@@ -53,6 +54,7 @@ function providerEndpoint(providerId) {
 const AUTO_REFRESH_KEY = 'ui:autoRefreshContext';
 const AUTO_EXECUTE_KEY = 'ui:autoExecuteScripts';
 const AUTO_SAVE_SCRIPTS_KEY = 'ui:autoSaveScripts';
+const SAFE_MODE_KEY = 'ui:safeMode';
 
 let conversationHistory = [];
 let activeChatId = null;
@@ -65,6 +67,7 @@ let currentModel = null;
 let autoRefreshEnabled = true;
 let autoExecuteScripts = false;
 let autoSaveScripts = false;
+let safeMode = false;
 let autoRefreshTimer = null;
 let lastContextSignature = '';
 let contextEnabled = false;
@@ -998,15 +1001,18 @@ async function initSettings() {
     });
   };
   try {
-    const data = await chrome.storage.local.get([AUTO_EXECUTE_KEY, AUTO_SAVE_SCRIPTS_KEY]);
+    const data = await chrome.storage.local.get([AUTO_EXECUTE_KEY, AUTO_SAVE_SCRIPTS_KEY, SAFE_MODE_KEY]);
     autoExecuteScripts = data[AUTO_EXECUTE_KEY] === true;
     autoSaveScripts = data[AUTO_SAVE_SCRIPTS_KEY] === true;
+    safeMode = data[SAFE_MODE_KEY] === true;
   } catch {
     autoExecuteScripts = false;
     autoSaveScripts = false;
+    safeMode = false;
   }
   els.autoExecuteScriptsInput.checked = autoExecuteScripts;
   els.autoSaveScriptsInput.checked = autoSaveScripts;
+  if (els.safeModeInput) els.safeModeInput.checked = safeMode;
   bindAutoPermission(
     els.autoExecuteScriptsInput,
     AUTO_EXECUTE_KEY,
@@ -1020,6 +1026,13 @@ async function initSettings() {
     (value) => { autoSaveScripts = value; },
     'Criacao e atualizacao automatica de scripts guardados ativada',
     'Criacao e atualizacao automatica de scripts guardados desativada',
+  );
+  bindAutoPermission(
+    els.safeModeInput,
+    SAFE_MODE_KEY,
+    (value) => { safeMode = value; },
+    'Modo seguro para execute_script ativado',
+    'Modo seguro para execute_script desativado',
   );
 
   if (els.capabilityTest) {
@@ -1116,6 +1129,17 @@ function formatConfirmMessage(tc, parsedArgs, mcpToolInfo = {}) {
     lines.push('', 'Codigo:', preview);
     return lines.join('\n');
   }
+  if (name === 'execute_script') {
+    const code = String(parsedArgs.code || '');
+    const preview = code.length > 1200 ? `${code.slice(0, 1200)}\n...` : code;
+    const lines = ['Executar este codigo na pagina?'];
+    const { sensitive, findings } = validateScriptSafety(code);
+    if (safeMode && sensitive) {
+      lines.push(`Modo seguro: codigo toca superficies sensiveis (${findings.map(f => f.label).join(', ')}).`);
+    }
+    lines.push('', 'Codigo:', preview);
+    return lines.join('\n');
+  }
   if (name === 'delete_script') return `Remover o script ${parsedArgs.id}? Os valores GM tambem serao apagados.`;
   if (name === 'toggle_script') {
     return `${parsedArgs.enabled ? 'Ativar' : 'Desativar'} o script ${parsedArgs.id}?`;
@@ -1199,6 +1223,7 @@ async function processUserMessage(userText) {
       permissions: {
         allowAutoExecute: autoExecuteScripts,
         allowAutoSaveScripts: autoSaveScripts,
+        safeMode,
       },
       toolPolicy: (tc) => {
         const info = mcpToolInfo[tc?.function?.name];

@@ -5,6 +5,7 @@ import { buildContextBudget } from '../core/model-context.js';
 import { LIMITS } from '../shared/constants.js';
 import { providerErrorMessage } from '../core/provider-errors.js';
 import { isExtendedToolName } from '../core/tool-capability.js';
+import { validateScriptSafety } from '../core/script-validator.js';
 
 const HIGH_RISK_TOOLS = new Set([
   'execute_script',
@@ -24,9 +25,21 @@ const HIGH_RISK_TOOLS = new Set([
 // Scripts guardados que podem ser criados/atualizados sem confirmacao quando liberado.
 const AUTO_SAVE_SCRIPT_TOOLS = new Set(['create_script', 'update_script', 'apply_update']);
 
+function parseToolArgs(toolCall) {
+  let args = toolCall?.function?.arguments;
+  if (typeof args === 'string') {
+    try { args = JSON.parse(args); } catch { args = null; }
+  }
+  return args || {};
+}
+
 export function isHighRiskToolCall(toolCall, permissions = {}) {
   const name = toolCall?.function?.name;
-  if (name === 'execute_script' && permissions.allowAutoExecute) return false;
+  if (name === 'execute_script') {
+    // Modo seguro: codigo sensivel sempre pede confirmacao, mesmo com auto-execute.
+    if (permissions.safeMode && validateScriptSafety(parseToolArgs(toolCall).code).sensitive) return true;
+    if (permissions.allowAutoExecute) return false;
+  }
   if (AUTO_SAVE_SCRIPT_TOOLS.has(name) && permissions.allowAutoSaveScripts) return false;
   if (HIGH_RISK_TOOLS.has(name)) return true;
   if (name === 'type') {

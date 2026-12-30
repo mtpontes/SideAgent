@@ -121,6 +121,19 @@ test('trunca tool result maior que MAX_TOOL_RESULT_CHARS', async () => {
   assert.equal(toolMsg.content.endsWith(suffix), true);
 });
 
+test('modo seguro: execute_script sensivel pede confirmacao mesmo com auto-execute', () => {
+  const tc = { function: { name: 'execute_script', arguments: JSON.stringify({ code: "fetch('https://x')" }) } };
+  assert.equal(isHighRiskToolCall(tc, { allowAutoExecute: true, safeMode: true }), true);
+  assert.equal(isHighRiskToolCall(tc, { allowAutoExecute: true, safeMode: false }), false);
+  assert.equal(isHighRiskToolCall(tc, { allowAutoExecute: true }), false);
+});
+
+test('modo seguro: execute_script limpo respeita auto-execute', () => {
+  const tc = { function: { name: 'execute_script', arguments: JSON.stringify({ code: "document.querySelector('h1').textContent" }) } };
+  assert.equal(isHighRiskToolCall(tc, { allowAutoExecute: true, safeMode: true }), false);
+  assert.equal(isHighRiskToolCall(tc, { allowAutoExecute: false, safeMode: true }), true);
+});
+
 test('screenshot vira tool result textual sem embutir a imagem no historico', async () => {
   let step = 0;
   const provider = {
