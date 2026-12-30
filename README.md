@@ -101,7 +101,9 @@ O agente pode usar as seguintes ferramentas de pagina:
 - **extract_links({selector?, limit?})**: Extrai links (texto, href, selector).
 - **extract_table({selector})**: Extrai tabela HTML (headers + linhas).
 
-O agente tambem tem tools de userscripts, skills, MCP e a tool `get_selected_elements` integrada ao picker.
+O agente tambem tem tools de userscripts (`get_scripts` a `get_script_diff`, incluindo
+diff de update somente leitura antes de `apply_update`), skills, MCP e a tool
+`get_selected_elements` integrada ao picker.
 
 ## Exemplos de uso
 
@@ -161,6 +163,11 @@ Para verificar manualmente se o Basalt esta acessivel:
 Nenhuma build step - vanilla JS puro com ES modules nativos. Edite os arquivos e
 recarregue a extensao no Chrome. Detalhes de arquitetura e regras para novas features
 estao em `ARCHITECTURE.md`.
+
+Hot reload (opcional): ative "Modo dev" nas Configuracoes para mostrar o botao
+"Recarregar extensao", ou rode `npm run dev:reload` com o Chrome aberto em
+`--remote-debugging-port=9222` para recarregar automaticamente ao editar `src/` ou
+`manifest.json` (via CDP, sem nova permissao no manifest).
 
 ## Permissões do manifest
 

@@ -405,6 +405,15 @@ transporte; o background guarda buffer em memoria por `tabId:scriptId` (100 even
 comando `logs` alimenta `get_script_logs`. Testado via harness CDP (log capturado por
 `US_CMD logs`).
 
+Fase 15 (2026-12-30): `get_script_diff` (somente leitura, nao alto risco) baixa a versao
+remota via `getScriptDiff` em `update.js` e compara com o codigo instalado usando
+`src/core/userscript-diff.js` (LCS por linhas, `serializeDiff` truncado em 8000 chars);
+resumo (versoes, tamanhos, linhas +/-, truncado) + diff textual. A aba Scripts mostra
+botao "Ver diff" (modal `ui.diffDialog`) quando ha `pendingUpdate`; `apply_update`
+continua alto risco. Fase 17 (2026-12-30): hot reload de dev via flag
+`dev:showReload` (botao "Recarregar extensao" nas Configuracoes) e watcher
+`scripts/dev-reload.mjs` via CDP na porta 9222.
+
 Status (2026-12-29): etapas 1-4 implementadas. Modulos reais: `src/core/userscript-*`,
 `src/core/gm-shim.js`, `src/background/userscripts/{store,values,registry,bridge,commands,installer,update,xhr,downloads,notifications,offscreen}.js`,
 `src/userscripts/runtime/{companion,main-transport,user-script-transport,match-runtime}.js`,

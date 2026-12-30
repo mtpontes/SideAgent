@@ -80,7 +80,10 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
 - `src/shared/constants.js` - tipos de mensagem (MSG), caminho do content script, chaves
   de storage e limites.
 - `src/core/userscript-*.js` + `gm-shim.js` - parser/matcher/version/connect/update/config
-  puros e gerador do shim GM_*/GM.* (testados em `tests/`).
+  puros e gerador do shim GM_*/GM.* (testados em `tests/`); `userscript-diff.js` - diff
+  por linhas para `get_script_diff` (somente leitura).
+- `scripts/dev-reload.mjs` - watcher de dev (CDP porta 9222, `npm run dev:reload`); flag
+  `dev:showReload` mostra o botao "Recarregar extensao" nas Configuracoes.
 - `src/background/userscripts/` - store/registry/bridge/values/commands/installer/update,
   XHR offscreen+DNR, downloads/notifications; `src/userscripts/runtime/` - companion e
   transportes estaticos; `src/offscreen/` - documento offscreen; `src/sidebar/scripts-view.js`
@@ -97,7 +100,7 @@ tools de pagina (`get_page_context`, `execute_script`, `click`, `type`, `extract
 `screenshot`, `get_selected_elements`, `wait_for`, `hover`, `press_key`, `scroll`,
 `select_option`, `extract_links`, `extract_table`), userscripts (`get_scripts`,
 `get_script`, `create_script`, `update_script`, `delete_script`, `toggle_script`,
-`check_update`, `apply_update`, `get_script_logs`), skills, MCP e helpers MCP, roteadas em
+`check_update`, `apply_update`, `get_script_diff`, `get_script_logs`), skills, MCP e helpers MCP, roteadas em
 `src/sidebar/tool-router.js`; `click`, `type` com submit, `select_option`, `press_key`
 com Enter e mutacoes de userscript/skill passam por confirmacao de alto risco
 (`confirmAction` em `agent.js`/`ui.js`); `execute_script` respeita `ui:autoExecuteScripts`.
