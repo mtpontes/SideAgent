@@ -1,5 +1,14 @@
 // HTTP comum dos providers: timeout, headers e erros tipados/redigidos.
 import { ProviderError, classifyProviderHttpError, redactText } from '../core/provider-errors.js';
+import { createRateLimiter, parseRetryAfter, backoffDelay, parseRateLimitHeaders } from '../core/rate-limiter.js';
+
+// Fase 16.2: um limitador de janela deslizante por origem+label (memoria do SW).
+const limiters = new Map();
+function limiterFor(key, rateLimit) {
+  if (!limiters.has(key)) limiters.set(key, createRateLimiter(rateLimit));
+  return limiters.get(key);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function joinUrl(baseUrl, path) {
   const base = String(baseUrl || '').replace(/\/+$/, '');
@@ -21,11 +30,19 @@ export function providerHeaders(config, extra = {}) {
   return headers;
 }
 
-export async function providerFetchJson({ url, method = 'GET', headers = {}, body = null, timeoutMs = 30000, label = 'Provider', secrets = [] }) {
+export async function providerFetchJson({ url, method = 'GET', headers = {}, body = null, timeoutMs = 30000, label = 'Provider', secrets = [], rateLimit = null, onRateLimit = null }) {
   const ms = Math.min(Math.max(Number(timeoutMs) || 30000, 1000), 120000);
+  // Fase 16.2: respeita a janela local antes de chamar (so se habilitado).
+  if (rateLimit?.enabled) {
+    let origin = url;
+    try { origin = new URL(url).origin; } catch { /* usa url */ }
+    const limiter = limiterFor(`${label}:${origin}`, rateLimit);
+    const gate = limiter.tryAcquire();
+    if (!gate.allowed && gate.retryAfterMs > 0) await sleep(gate.retryAfterMs);
+  }
+  const maxRetries = rateLimit?.enabled ? (rateLimit.maxRetries ?? 3) : (method === 'GET' ? 1 : 0);
   let res;
-  const attempts = method === 'GET' ? 2 : 1;
-  for (let attempt = 1; attempt <= attempts; attempt++) {
+  for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
     try {
       res = await fetch(url, {
         method,
@@ -40,8 +57,14 @@ export async function providerFetchJson({ url, method = 'GET', headers = {}, bod
       }
       throw new ProviderError('PROVIDER_OFFLINE', `${label} offline ou inacessivel (servidor nao respondeu; para Ollama verifique OLLAMA_ORIGINS=*)`, { body: msg });
     }
-    if (method === 'GET' && attempt < attempts && [429, 500, 502, 503, 504].includes(res.status)) {
-      await new Promise((r) => setTimeout(r, 250));
+    if (onRateLimit && res.headers) {
+      const parsed = parseRateLimitHeaders(res.headers);
+      if (parsed) { try { onRateLimit(parsed); } catch { /* ignore */ } }
+    }
+    const retryable = res.status === 429 || res.status === 503 || (method === 'GET' && [500, 502, 504].includes(res.status));
+    if (attempt <= maxRetries && retryable) {
+      const fromHeader = parseRetryAfter(res.headers?.get?.('retry-after'));
+      await sleep(fromHeader ?? backoffDelay(attempt, { baseMs: rateLimit?.retryBaseMs ?? (method === 'GET' ? 250 : 1000), maxMs: rateLimit?.retryMaxMs ?? 8000 }));
       continue;
     }
     break;

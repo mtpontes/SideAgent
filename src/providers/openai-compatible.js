@@ -58,7 +58,7 @@ export async function chat(config, def, messages, model, options = {}) {
   try {
     const data = await providerFetchJson({
       url, method: 'POST', headers, body, timeoutMs: config.timeoutMs,
-      label: def.label, secrets: [config.apiKey],
+      label: def.label, secrets: [config.apiKey], rateLimit: config.rateLimit,
     });
     return extractMessage(data);
   } catch (e) {

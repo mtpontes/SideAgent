@@ -47,7 +47,7 @@ export async function chat(config, def, messages, model, options = {}) {
   const url = joinUrl(config.baseUrl, '/api/chat');
   const data = await providerFetchJson({
     url, method: 'POST', headers: providerHeaders(config, { 'Content-Type': 'application/json' }), body: payload,
-    timeoutMs: config.timeoutMs, label: def.label, secrets: [config.apiKey],
+    timeoutMs: config.timeoutMs, label: def.label, secrets: [config.apiKey], rateLimit: config.rateLimit,
   });
   if (!data?.message) throw new Error(`${def.label} retornou resposta sem message`);
   const msg = data.message;

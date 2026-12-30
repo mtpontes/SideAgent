@@ -1,6 +1,7 @@
 // Store de configuracao dos providers (storage.local + segredos opcionais em storage.session).
 import { getProviderDefinition } from './registry.js';
 import { normalizeProviderConfig, normalizeProviderHeaders, normalizeTimeout } from '../core/provider-config.js';
+import { normalizeRateLimit } from '../core/rate-limiter.js';
 
 const CONFIG_KEY = 'providers:config';
 const SESSION_KEY = 'providers:sessionSecrets';
@@ -86,6 +87,7 @@ export async function saveProviderConfig(id, patch = {}, { rememberKey = true } 
   if (patch.headers !== undefined) next.headers = normalizeProviderHeaders(patch.headers);
   if (patch.defaultModel !== undefined) next.defaultModel = String(patch.defaultModel || '').trim();
   if (patch.timeoutMs !== undefined) next.timeoutMs = normalizeTimeout(patch.timeoutMs, def.defaults?.timeoutMs || 30000);
+  if (patch.rateLimit !== undefined) next.rateLimit = normalizeRateLimit({ ...(prev.rateLimit || {}), ...(patch.rateLimit || {}) }, { local: Boolean(def.local) });
   if (patch.preset !== undefined) next.preset = String(patch.preset || '');
   if (patch.apiKey !== undefined) {
     const key = String(patch.apiKey || '').trim();
