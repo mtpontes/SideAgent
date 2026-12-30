@@ -288,3 +288,71 @@ export function confirmDialog({ title, message, confirmText = 'Confirmar', cance
     cancel.focus();
   });
 }
+
+export function diffDialog({ title, summary = '', diff = '' }) {
+  cancelConfirm();
+  const previousFocus = document.activeElement;
+  return new Promise((resolve) => {
+    const root = els.modalRoot;
+    root.innerHTML = '';
+    root.classList.remove('hidden');
+
+    const box = document.createElement('div');
+    box.className = 'modal-box modal-box-diff';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', title || 'Diff');
+
+    const h = document.createElement('div');
+    h.className = 'modal-title';
+    h.textContent = title || 'Diff';
+
+    const body = document.createElement('div');
+    body.className = 'diff-body';
+    if (summary) {
+      const s = document.createElement('div');
+      s.className = 'diff-summary';
+      s.textContent = summary;
+      body.appendChild(s);
+    }
+    for (const line of String(diff || '').split('\n')) {
+      const row = document.createElement('div');
+      row.className = line.startsWith('+') ? 'diff-line diff-add'
+        : line.startsWith('-') ? 'diff-line diff-remove'
+        : 'diff-line';
+      row.textContent = line;
+      body.appendChild(row);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'btn-primary';
+    closeBtn.textContent = 'Fechar';
+
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onKeyDown, true);
+      root.removeEventListener('mousedown', onBackdrop);
+      root.classList.add('hidden');
+      root.innerHTML = '';
+      if (previousFocus && typeof previousFocus.focus === 'function') {
+        try { previousFocus.focus(); } catch { /* ignore */ }
+      }
+      resolve();
+    };
+    const onKeyDown = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+    const onBackdrop = (e) => { if (e.target === root) close(); };
+
+    closeBtn.addEventListener('click', close);
+    document.addEventListener('keydown', onKeyDown, true);
+    root.addEventListener('mousedown', onBackdrop);
+    actions.appendChild(closeBtn);
+    box.append(h, body, actions);
+    root.appendChild(box);
+    closeBtn.focus();
+  });
+}

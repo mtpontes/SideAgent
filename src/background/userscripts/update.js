@@ -5,6 +5,7 @@ import { resolveUpdateUrls } from '../../core/userscript-update.js';
 import * as store from './store.js';
 import { reconcile } from './registry.js';
 import { fetchDependencies, fetchSourceFromUrl, parseAndValidate } from './installer.js';
+import { diffLines, serializeDiff } from '../../core/userscript-diff.js';
 
 export const UPDATE_ALARM = 'sideagent-userscript-update';
 
@@ -35,17 +36,46 @@ export async function checkForUpdate(id) {
   };
 }
 
+async function fetchRemoteParsed(urls) {
+  const { source } = await fetchSourceFromUrl(urls.downloadURL);
+  const parsed = parseAndValidate(source);
+  if (parsed.errors.length || !parsed.meta) {
+    throw new Error(parsed.errors.join('; ') || 'Metadata remota invalida');
+  }
+  return { source, parsed };
+}
+
+export async function getScriptDiff(id) {
+  const record = await store.getRecord(id);
+  if (!record) throw new Error('Script nao encontrado');
+  const meta = record.meta;
+  const urls = resolveUpdateUrls(meta, record.lastInstallURL);
+  if (!urls) throw new Error('Script sem URL de update');
+  const { source, parsed } = await fetchRemoteParsed(urls);
+  const serialized = serializeDiff(diffLines(record.code || '', source));
+  return {
+    ok: true,
+    id,
+    available: compareVersion(parsed.meta.version, meta.version) > 0,
+    currentVersion: meta.version,
+    newVersion: parsed.meta.version,
+    currentSize: String(record.code || '').length,
+    newSize: source.length,
+    added: serialized.added,
+    removed: serialized.removed,
+    changed: serialized.changed,
+    diff: serialized.text,
+    truncated: serialized.truncated,
+  };
+}
+
 export async function applyUpdate(id) {
   const record = await store.getRecord(id);
   if (!record) throw new Error('Script nao encontrado');
   const meta = record.meta;
   const urls = resolveUpdateUrls(meta, record.lastInstallURL);
   if (!urls) throw new Error('Script sem URL de update');
-  const { source } = await fetchSourceFromUrl(urls.downloadURL);
-  const parsed = parseAndValidate(source);
-  if (parsed.errors.length || !parsed.meta) {
-    throw new Error(parsed.errors.join('; ') || 'Metadata remota invalida');
-  }
+  const { source, parsed } = await fetchRemoteParsed(urls);
   if (compareVersion(parsed.meta.version, meta.version) <= 0) {
     throw new Error('Nao ha versao mais nova para aplicar');
   }

@@ -11,6 +11,7 @@ const TOOL_ACTIONS = {
   toggle_script: 'toggle',
   check_update: 'checkUpdate',
   apply_update: 'applyUpdate',
+  get_script_diff: 'getScriptDiff',
   get_script_logs: 'logs',
 };
 
@@ -56,6 +57,9 @@ export function toolCallToUsCommand(toolCall) {
     case 'apply_update':
       if (!args.id) throw new Error('apply_update requer id');
       return { action: 'applyUpdate', payload: { id: String(args.id) } };
+    case 'get_script_diff':
+      if (!args.id) throw new Error('get_script_diff requer id');
+      return { action: 'getScriptDiff', payload: { id: String(args.id) } };
     case 'get_script_logs': {
       const payload = {};
       if (args.scriptId != null) payload.scriptId = String(args.scriptId);
@@ -144,6 +148,21 @@ export function normalizeUserscriptToolResult(toolName, res) {
         id: res.id,
         version: res.version || null,
         warnings: res.warnings || [],
+      };
+    case 'get_script_diff':
+      return {
+        success: true,
+        id: res.id,
+        available: Boolean(res.available),
+        currentVersion: res.currentVersion || null,
+        newVersion: res.newVersion || null,
+        currentSize: Number(res.currentSize) || 0,
+        newSize: Number(res.newSize) || 0,
+        added: Number(res.added) || 0,
+        removed: Number(res.removed) || 0,
+        changed: Number(res.changed) || 0,
+        diff: res.diff || '',
+        truncated: Boolean(res.truncated),
       };
     case 'get_script_logs':
       return { success: true, logs: res.logs || [] };

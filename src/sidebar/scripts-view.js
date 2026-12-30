@@ -3,7 +3,7 @@ import { parseUserscriptMeta } from '../core/userscript-meta.js';
 import { validateMatch } from '../core/userscript-match.js';
 import { chooseWorld, mapRunAt } from '../core/userscript-config.js';
 import { MSG } from '../shared/constants.js';
-import { els, confirmDialog } from './ui.js';
+import { els, confirmDialog, diffDialog } from './ui.js';
 import { icon } from './icons.js';
 
 const state = {
@@ -241,6 +241,22 @@ function renderList() {
       }, icon('trash'), 'Excluir'),
     );
     if (s.pendingUpdate) {
+      actions.appendChild(el('button', {
+        class: 'btn-secondary btn-small',
+        onclick: async () => {
+          try {
+            const res = await usCmd('getScriptDiff', { id: s.id });
+            await diffDialog({
+              title: `Diff: ${s.name || s.id}`,
+              summary: `v${res.currentVersion || '?'} -> v${res.newVersion || '?'} · +${res.added} -${res.removed} linhas${res.truncated ? ' · diff truncado' : ''}`,
+              diff: res.diff || '',
+            });
+          } catch (err) {
+            setBanner(String(err.message || err), true);
+          }
+          render();
+        },
+      }, icon('eye'), 'Ver diff'));
       actions.appendChild(el('button', {
         class: 'btn-primary btn-small',
         onclick: async () => {

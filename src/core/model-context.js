@@ -34,7 +34,7 @@ const CORE_PAGE_TOOLS = new Set([
 ]);
 const USERSCRIPT_TOOLS = new Set([
   'get_scripts', 'get_script', 'create_script', 'update_script', 'delete_script',
-  'toggle_script', 'check_update', 'apply_update', 'get_script_logs',
+  'toggle_script', 'check_update', 'apply_update', 'get_script_diff', 'get_script_logs',
 ]);
 const SKILL_TOOLS = new Set([
   'list_skills', 'read_skill', 'read_skill_file', 'create_skill', 'update_skill',

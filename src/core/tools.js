@@ -318,6 +318,18 @@ export const TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'get_script_diff',
+      description: 'Baixa a versao remota de um userscript e retorna o diff (linhas) entre a versao instalada e a nova, com resumo de versoes e linhas alteradas. Somente leitura: nao altera o codigo; use antes de apply_update.',
+      parameters: {
+        type: 'object',
+        properties: { id: { type: 'string', description: 'ID interno do script' } },
+        required: ['id'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'get_script_logs',
       description: 'Retorna logs recentes de GM_log dos userscripts na aba atual (ou de um script especifico).',
       parameters: {
@@ -494,7 +506,7 @@ Suas capacidades de navegador:
 - Esperar mudancas: wait_for (prefira a loops/sleep)
 - Manipular DOM livremente via execute_script (use como ultimo recurso; tem poder total)
 - Gerenciar userscripts persistentes: get_scripts, get_script, create_script, update_script,
-  delete_script, toggle_script, check_update, apply_update e get_script_logs
+  delete_script, toggle_script, check_update, apply_update, get_script_diff e get_script_logs
 
 TOOLS DE PAGINA:
 - Comece pelo get_page_context mais barato possivel: sem HTML por padrao; use selector para
@@ -515,7 +527,8 @@ USO DE USERSCRIPTS:
 - Antes de editar, chame get_scripts e get_script para ver o codigo atual.
 - create_script/update_script exigem bloco de metadata valido (// ==UserScript== ...
   // ==/UserScript==) com @name, @version, @match e @grant necessarios.
-- Para atualizar script instalado de uma URL: check_update; se available, apply_update.
+- Para atualizar script instalado de uma URL: check_update; se available, get_script_diff
+  para mostrar o que mudou e so entao apply_update.
 - Apos criar/alterar, teste na aba atual (get_page_context/execute_script) e consulte
   get_script_logs para ver GM_log/erros sem abrir DevTools.
 - Nao gerencie userscripts via execute_script. Algumas tools pedem confirmacao ao usuario.
