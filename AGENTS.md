@@ -101,7 +101,8 @@ Definidas em `src/core/tools.js` (formato function-calling, usado pelo Ollama) e
 traduzidas para o formato Anthropic em `src/core/anthropic.js` (usado pelo Basalt):
 tools de pagina (`get_page_context`, `execute_script`, `click`, `type`, `extract_text`,
 `screenshot`, `get_selected_elements`, `wait_for`, `hover`, `press_key`, `scroll`,
-`select_option`, `extract_links`, `extract_table`), userscripts (`get_scripts`,
+`select_option`, `extract_links`, `extract_table`, `undo_last_action`), abas
+(`list_tabs`, `open_tab`, `switch_context`), userscripts (`get_scripts`,
 `get_script`, `create_script`, `update_script`, `delete_script`, `toggle_script`,
 `check_update`, `apply_update`, `get_script_diff`, `get_script_logs`), skills, MCP e helpers MCP, roteadas em
 `src/sidebar/tool-router.js`; `click`, `type` com submit, `select_option`, `press_key`
