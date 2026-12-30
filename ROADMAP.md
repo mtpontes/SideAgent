@@ -200,15 +200,6 @@ Fora do escopo: WebSocket, streaming de resultados de tools e cancelamento colab
 Objetivo: reduzir friccao no uso diario e dar visibilidade ao que o agente fez durante o
 turno, sem poluir o chat.
 
-### 13.1 Quick actions
-
-- Botoes de acoes rapidas acima do composer que pre-preenchem o input (nao executam
-  direto): "Resumir pagina", "Extrair links", "Tirar screenshot", etc.
-- Acoes fixas + derivadas das skills habilitadas (skill vira quick action quando marcado
-  como `quickAction: true` no frontmatter, sem novo conceito de UI).
-- Implementacao: modulo novo em `src/sidebar/` sem framework, seguindo `components.css`;
-  estado persistido em `chrome.storage.local` (ordem/visibilidade das quick actions).
-
 ### 13.2 Tokens/custo por turno
 
 - Extender os stats que ja saem do `onContextBudget`/`buildContextBudget` para mostrar,
@@ -264,18 +255,6 @@ sobre as proprias acoes.
   para `open_tab`? decidir: leitura livre, `open_tab` automaticas, sem risco de pagina).
 - Testes: unidade do roteador (`tool-router.js`) e manual no Chrome (multi-abas real).
 
-### 14.2 Cache de tool results (evitar re-chamada identica)
-
-- Quando o agente chama `get_page_context` (ou outra tool de leitura) com os mesmos
-  argumentos e a pagina nao mudou desde a ultima chamada, reusar o resultado anterior em
-  vez de re-executar (economiza tokens/iteracao e evita loop de exploracao).
-- Assinatura por tool+args; invalidacao por navegacao/recarga de aba (eventos ja
-  existentes em `tabs.onUpdated`) e por acao que muta a pagina (`click`, `type`,
-  `execute_script`, `select_option`, `press_key`, userscript).
-- Implementacao: cache simples em memoria na sidebar (por aba+assinatura, TTL curto),
-  sem persistencia; resposta do cache marcada no resultado para o modelo saber.
-- Testes: unidade da logica de assinatura/invalidacao (core puro) + integracao no loop.
-
 ### 14.3 `undo_last_action`
 
 - Tool nova que reverte a ultima acao de mutacao do agente na aba de contexto
@@ -290,18 +269,6 @@ sobre as proprias acoes.
 - Testes: unidade do registro/snapshot (core puro) + manual no Chrome.
 
 ## Fase 16 - Seguranca
-
-### 16.1 Validacao de `execute_script` (modo seguro)
-
-- Opcao por turno/global "modo seguro" que valida o codigo de `execute_script` antes de
-  executar: bloquear/rejeitar (ou pedir confirmacao) acessos a `chrome.*`, `fetch`/XHR
-  para dominios externos, `document.cookie`, `localStorage`/`sessionStorage` e
-  injecao de scripts externos.
-- Implementacao: parser/validador minimo em modulo puro (`src/core/`) que inspeciona o
-  AST ou texto do codigo (regex/estatico simples, sem deps); modo "safe" na sidebar
-  aplica a validacao e exige confirmacao quando o codigo toca superficies sensiveis.
-- Aviso claro quando bloquear (motivo explicito), sem quebrar o fluxo existente.
-- Testes: unidade do validador (casos positivos/negativos) + manual no Chrome.
 
 ### 16.2 Rate limiting com backoff para providers de nuvem
 

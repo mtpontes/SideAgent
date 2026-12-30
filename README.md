@@ -34,7 +34,17 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
   Config) e suporte a `GM_audio`/`window.onurlchange`
 - **Skills**: tela propria para criar/importar/editar/exportar skills (`SKILL.md` +
   arquivos de referencia); o agente recebe indice compacto no prompt e usa tools
-  `list_skills`/`read_skill`/`read_skill_file` + mutacoes confirmadas
+  `list_skills`/`read_skill`/`read_skill_file` + mutacoes confirmadas; skills com
+  `quickAction: true` no frontmatter viram quick actions
+- **Quick actions**: chips acima do composer (Resumir pagina, Extrair links, Tirar
+  screenshot e skills marcadas) que preenchem o input sem enviar; ordem/visibilidade
+  gerenciadas em Config
+- **Modo seguro**: com `ui:safeMode` ligado, `execute_script` que toca superficies
+  sensiveis (rede, cookie, storage, `chrome.*`, `eval`) exige confirmacao informada,
+  mesmo com execucao automatica liberada
+- **Cache de tool results**: leituras repetidas identicas (`get_page_context`,
+  `extract_text`, `extract_links`, `extract_table`, `get_selected_elements`) reutilizam
+  o resultado por 15s, por aba, sem persistencia
 - **MCP (cliente)**: tela propria para servidores MCP HTTP/SSE e stdio (via bridge local
   `node mcp/bridge.mjs --port 8765 --token <token>`, Node 22 sem dependencias); tools
   dinamicas `mcp__servidor__tool` com politica ask/allow/deny, resources/prompts e auditoria

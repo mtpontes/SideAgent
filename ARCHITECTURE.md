@@ -414,6 +414,17 @@ continua alto risco. Fase 17 (2026-12-30): hot reload de dev via flag
 `dev:showReload` (botao "Recarregar extensao" nas Configuracoes) e watcher
 `scripts/dev-reload.mjs` via CDP na porta 9222.
 
+Fase 16.1 (2026-12-30): modo seguro de `execute_script` — `src/core/script-validator.js`
+(validador heuristico por regex, puro) + flag `ui:safeMode` (default off). Codigo sensivel
+forca `confirmAction` mesmo com `ui:autoExecuteScripts`; achados sao listados no dialogo.
+Fase 14.2 (2026-12-30): cache em memoria de tool results (`src/core/tool-cache.js`,
+chave tabId + assinatura canonica dos args, TTL 15s, `cached: true` no hit, erros nao
+cacheados) integrado ao `runAgentLoop`; invalidacao por mutacoes e `tabs.onUpdated`/
+`onRemoved`. Fase 13.1 (2026-12-30): quick actions (`src/core/quick-actions.js` +
+`src/sidebar/quick-actions.js`) — chips preenchem o input sem enviar; estado
+`ui:quickActions` (ordem/ocultas) gerenciado em Config; skills com `quickAction: true`
+no frontmatter viram chips.
+
 Status (2026-12-29): etapas 1-4 implementadas. Modulos reais: `src/core/userscript-*`,
 `src/core/gm-shim.js`, `src/background/userscripts/{store,values,registry,bridge,commands,installer,update,xhr,downloads,notifications,offscreen}.js`,
 `src/userscripts/runtime/{companion,main-transport,user-script-transport,match-runtime}.js`,
