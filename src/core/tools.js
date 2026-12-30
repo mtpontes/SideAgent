@@ -218,6 +218,43 @@ export const TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'list_tabs',
+      description: 'Lista as abas abertas na janela atual (id, titulo, url, ativa) e qual e a aba de contexto do agente.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'open_tab',
+      description: 'Abre uma URL em nova aba (inativa por padrao; active=true ativa e passa a ser o contexto). Sem confirmacao.',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: 'URL http(s) a abrir' },
+          active: { type: 'boolean', description: 'Ativa a nova aba e segue como contexto (default false)' },
+        },
+        required: ['url'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'switch_context',
+      description: 'Troca a aba de contexto do agente para outra aba aberta (sem ativá-la na janela). Use followActive=true para voltar a seguir a aba ativa.',
+      parameters: {
+        type: 'object',
+        properties: {
+          tabId: { type: 'integer', description: 'ID da aba (ver list_tabs)' },
+          followActive: { type: 'boolean', description: 'Volta a seguir a aba ativa da janela (default false)' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'get_scripts',
       description: 'Lista os userscripts instalados (id, nome, namespace, versao, habilitado, update pendente).',
       parameters: { type: 'object', properties: {} },
@@ -507,6 +544,8 @@ Suas capacidades de navegador:
 - Manipular DOM livremente via execute_script (use como ultimo recurso; tem poder total)
 - Gerenciar userscripts persistentes: get_scripts, get_script, create_script, update_script,
   delete_script, toggle_script, check_update, apply_update, get_script_diff e get_script_logs
+- Abas: list_tabs, open_tab (sem confirmacao) e switch_context (aba de contexto separada da
+  aba ativa; tools de pagina agem na aba de contexto)
 
 TOOLS DE PAGINA:
 - Comece pelo get_page_context mais barato possivel: sem HTML por padrao; use selector para

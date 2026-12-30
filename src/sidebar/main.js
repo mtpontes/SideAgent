@@ -64,6 +64,7 @@ let activeChatId = null;
 let activeChat = null;
 let chatOperationInFlight = 0;
 let currentTabId = null;
+let contextPinned = false; // Fase 14.1: aba de contexto fixada via switch_context
 let isProcessing = false;
 let cancelRequested = false;
 let currentModel = null;
@@ -504,7 +505,7 @@ function hostOf(url) {
 
 function setPageIndicator(title, url) {
   const fallback = url ? (hostOf(url) || url) : '';
-  const label = title || fallback || 'Nenhuma pagina conectada';
+  const label = (contextPinned ? 'Aba de contexto: ' : '') + (title || fallback || 'Nenhuma pagina conectada');
   els.pageIndicator.textContent = label;
   els.pageIndicator.title = url ? `${title ? `${title}\n` : ''}${url}` : label;
 }
@@ -521,6 +522,8 @@ async function getActiveTab() {
 async function updateActiveTab() {
   const tab = await getActiveTab();
   if (!tab) return null;
+  // Aba de contexto fixada: a aba ativa da janela nao troca o contexto.
+  if (contextPinned && currentTabId && currentTabId !== tab.id) return tab;
   const previousTabId = currentTabId;
   if (previousTabId && previousTabId !== tab.id) {
     if (pickerActive) {
@@ -531,6 +534,26 @@ async function updateActiveTab() {
   currentTabId = tab.id;
   setPageIndicator(tab.title, tab.url);
   return tab;
+}
+
+async function switchContextTab(tabId) {
+  const previousTabId = currentTabId;
+  if (previousTabId) toolCache.invalidateTab(previousTabId);
+  if (previousTabId && previousTabId !== tabId && pickerActive) {
+    try { await sendToPage(previousTabId, 'stop_element_pick'); } catch { /* ignore */ }
+  }
+  currentTabId = tabId;
+  contextPinned = true;
+  applyPickerState(false, []);
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab) setPageIndicator(tab.title, tab.url);
+  await refreshPageContext({ silent: true, force: true });
+}
+
+async function followActiveTab() {
+  contextPinned = false;
+  await updateActiveTab();
+  await refreshPageContext({ silent: true, force: true });
 }
 
 function scheduleAutoRefresh(delay = 400) {
@@ -1237,7 +1260,15 @@ async function processUserMessage(userText) {
       systemPrompt: turn.systemPrompt,
       contextEnabled: turnContextEnabled,
       contextMeta: turnContextMeta,
-      executeTool: (tc) => executeToolCall(tc, { tabId: currentTabId, skillSession }),
+      executeTool: (tc) => executeToolCall(tc, {
+        tabId: currentTabId,
+        skillSession,
+        tabContext: {
+          getContextTabId: () => currentTabId,
+          onSwitchContext: switchContextTab,
+          onFollowActive: followActiveTab,
+        },
+      }),
       toolCache,
       toolCacheTabId: currentTabId,
       isCancelled: () => cancelRequested,
@@ -1361,6 +1392,7 @@ els.input.addEventListener('input', () => {
 els.refreshBtn.addEventListener('click', async () => {
   if (isProcessing) return;
   toolCache.invalidateTab(currentTabId);
+  contextPinned = false; // refresh manual volta a seguir a aba ativa
   await updateActiveTab();
   ui.setStatus('Atualizando contexto...');
   await refreshPageContext({ silent: false, force: true });
@@ -1369,7 +1401,7 @@ els.refreshBtn.addEventListener('click', async () => {
 // Indicador de pagina em tempo real (troca de aba/atualizacao de titulo/url).
 // Com auto refresh desligado o indicador segue a aba de contexto do agente.
 chrome.tabs.onActivated.addListener(async () => {
-  if (!autoRefreshEnabled) return;
+  if (!autoRefreshEnabled || contextPinned) return;
   const tab = await updateActiveTab();
   if (tab) scheduleAutoRefresh();
 });
@@ -1392,7 +1424,10 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   toolCache.invalidateTab(tabId);
-  if (tabId === currentTabId) applyPickerState(false, []);
+  if (tabId === currentTabId) {
+    applyPickerState(false, []);
+    if (contextPinned) { contextPinned = false; updateActiveTab(); }
+  }
 });
 
 // --- Tema / Navegacao / Scripts / Chats ---
