@@ -38,6 +38,7 @@ import { initTheme } from '../shared/theme.js';
 import { MSG, PAGE_CONTEXT_PREFIX, LIMITS, STORAGE_KEYS } from '../shared/constants.js';
 import { TOOLS, SYSTEM_PROMPT } from '../core/tools.js';
 import { validateScriptSafety } from '../core/script-validator.js';
+import { createToolCache } from '../core/tool-cache.js';
 import { buildSkillsIndex } from '../core/skills.js';
 import { getEnabledSkills, listSkills } from './skills-store.js';
 import { providerErrorMessage } from '../core/provider-errors.js';
@@ -75,6 +76,7 @@ let discoveredModelMeta = new Map();
 let lastContextStats = null;
 let pickerActive = false;
 let selectedElements = [];
+const toolCache = createToolCache();
 let probeInFlight = null;
 let probeInFlightKey = '';
 
@@ -375,6 +377,8 @@ async function handleExternalChatChange({ activeChatId: nextActiveId, entries })
 function applyPickerState(active, selections) {
   pickerActive = Boolean(active);
   selectedElements = normalizeSelections(selections);
+  // selecao afeta get_page_context/get_selected_elements: cache da aba fica velho
+  toolCache.invalidateTab(currentTabId);
   elementsView.setPickerState(pickerActive, selectedElements);
 }
 
@@ -1219,6 +1223,8 @@ async function processUserMessage(userText) {
       contextEnabled: turnContextEnabled,
       contextMeta: turnContextMeta,
       executeTool: (tc) => executeToolCall(tc, { tabId: currentTabId, skillSession }),
+      toolCache,
+      toolCacheTabId: currentTabId,
       isCancelled: () => cancelRequested,
       permissions: {
         allowAutoExecute: autoExecuteScripts,
@@ -1335,6 +1341,7 @@ els.input.addEventListener('input', () => {
 // Refresh manual do contexto da pagina
 els.refreshBtn.addEventListener('click', async () => {
   if (isProcessing) return;
+  toolCache.invalidateTab(currentTabId);
   await updateActiveTab();
   ui.setStatus('Atualizando contexto...');
   await refreshPageContext({ silent: false, force: true });
@@ -1349,6 +1356,7 @@ chrome.tabs.onActivated.addListener(async () => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url || changeInfo.status === 'loading' || changeInfo.status === 'complete') toolCache.invalidateTab(tabId);
   if (tabId !== currentTabId) return;
   if (changeInfo.url || changeInfo.status === 'loading') {
     if (pickerActive || selectedElements.length) {
@@ -1364,6 +1372,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  toolCache.invalidateTab(tabId);
   if (tabId === currentTabId) applyPickerState(false, []);
 });
 

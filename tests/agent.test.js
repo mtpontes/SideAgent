@@ -134,6 +134,64 @@ test('modo seguro: execute_script limpo respeita auto-execute', () => {
   assert.equal(isHighRiskToolCall(tc, { allowAutoExecute: false, safeMode: true }), true);
 });
 
+test('cache de tool results: chamada identica reutiliza, mutacao invalida', async () => {
+  const { createToolCache } = await import('../src/core/tool-cache.js');
+  const toolCache = createToolCache();
+  let step = 0;
+  let executed = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return toolCallResponse('c1', 'extract_text', '{"selector":"h1"}');
+      if (step === 2) return toolCallResponse('c2', 'click', '{"selector":"#b"}');
+      if (step === 3) return toolCallResponse('c3', 'extract_text', '{"selector":"h1"}');
+      if (step === 4) return toolCallResponse('c4', 'wait_for', '{"ms":10}');
+      if (step === 5) return toolCallResponse('c5', 'extract_text', '{"selector":"h1"}');
+      if (step === 6) return toolCallResponse('c6', 'extract_text', '{"selector":"h2"}');
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  const history = [{ role: 'user', content: 'x' }];
+  await runAgentLoop({
+    provider, model: 'm', history,
+    executeTool: async (tc) => { executed++; return { success: true, name: tc.function.name, n: executed }; },
+    isCancelled: () => false,
+    toolCache, toolCacheTabId: 7,
+  });
+  // c1 executa (1) e cacheia; c2 click executa (2) e invalida; c3 executa (3) e cacheia;
+  // c4 wait_for executa (4); c5 hit de cache (n=3); c6 h2 executa (5)
+  assert.equal(executed, 5);
+  const toolMsgs = history.filter(m => m.role === 'tool').map(m => JSON.parse(m.content));
+  assert.equal(toolMsgs[4].cached, true);
+  assert.equal(toolMsgs[4].n, 3);
+});
+
+test('cache nao guarda resultados com erro', async () => {
+  const { createToolCache } = await import('../src/core/tool-cache.js');
+  const toolCache = createToolCache();
+  let step = 0;
+  let executed = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return toolCallResponse('c1', 'extract_text', '{"selector":"h1"}');
+      if (step === 2) return toolCallResponse('c2', 'wait_for', '{"ms":10}');
+      if (step === 3) return toolCallResponse('c3', 'extract_text', '{"selector":"h1"}');
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  await runAgentLoop({
+    provider, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => { executed++; return { success: false, error: 'falhou' }; },
+    isCancelled: () => false,
+    toolCache, toolCacheTabId: 7,
+  });
+  // c1 e c3 sao extract_text com erro (nao cacheados): executam de novo; c2 wait_for executa
+  assert.equal(executed, 3);
+});
+
 test('screenshot vira tool result textual sem embutir a imagem no historico', async () => {
   let step = 0;
   const provider = {

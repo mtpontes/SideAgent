@@ -6,6 +6,7 @@ import { LIMITS } from '../shared/constants.js';
 import { providerErrorMessage } from '../core/provider-errors.js';
 import { isExtendedToolName } from '../core/tool-capability.js';
 import { validateScriptSafety } from '../core/script-validator.js';
+import { CACHEABLE_TOOLS, MUTATING_TOOLS } from '../core/tool-cache.js';
 
 const HIGH_RISK_TOOLS = new Set([
   'execute_script',
@@ -73,6 +74,8 @@ export async function runAgentLoop({
   toolPolicy = null,
   contextEnabled = false,
   contextMeta = null,
+  toolCache = null,
+  toolCacheTabId = null,
   hooks = {},
 }) {
   const {
@@ -176,7 +179,23 @@ export async function runAgentLoop({
             }
           }
 
-          const result = await executeTool(tc);
+          let result;
+          if (toolCache && CACHEABLE_TOOLS.has(name)) {
+            const cached = toolCache.get(tc, toolCacheTabId);
+            if (cached !== undefined && cached && typeof cached === 'object' && !Array.isArray(cached)) {
+              result = { ...cached, cached: true };
+            } else {
+              result = await executeTool(tc);
+              // ponytail: erro nao e cacheado -- resultado so entra se for objeto
+              // sem campo de erro (muitas tools retornam payload puro).
+              if (result && typeof result === 'object' && !Array.isArray(result) && !('error' in result)) {
+                toolCache.set(tc, toolCacheTabId, result);
+              }
+            }
+          } else {
+            result = await executeTool(tc);
+          }
+          if (toolCache && MUTATING_TOOLS.has(name)) toolCache.invalidateTab(toolCacheTabId);
 
           if (result?.screenshot) {
             history.push({
