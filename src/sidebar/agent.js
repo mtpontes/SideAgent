@@ -23,6 +23,7 @@ const HIGH_RISK_TOOLS = new Set([
   'delete_skill',
   'toggle_skill',
   'select_option',
+  'undo_last_action',
 ]);
 
 // Scripts guardados que podem ser criados/atualizados sem confirmacao quando liberado.

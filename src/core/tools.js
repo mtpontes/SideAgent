@@ -190,6 +190,14 @@ export const TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'undo_last_action',
+      description: 'Desfaz a ultima acao reversivel na pagina (type, select_option ou execute_script com snapshot). Click e nao reversivel. Pede confirmacao.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'extract_links',
       description: 'Extrai links (texto, href absoluto e selector) da pagina ou de um elemento/subarvore, com limite e deduplicacao.',
       parameters: {
@@ -539,7 +547,8 @@ export const SYSTEM_PROMPT = `Voce e um agente de IA que vive dentro de uma exte
 Suas capacidades de navegador:
 - Ver a pagina: get_page_context (use selector/include_html com moderacao), extract_text,
   extract_links, extract_table, get_selected_elements, screenshot
-- Interagir: click, type, hover, press_key, select_option, scroll
+- Interagir: click, type, hover, press_key, select_option, scroll, undo_last_action
+  (desfaz type/select_option/execute_script; click e nao reversivel)
 - Esperar mudancas: wait_for (prefira a loops/sleep)
 - Manipular DOM livremente via execute_script (use como ultimo recurso; tem poder total)
 - Gerenciar userscripts persistentes: get_scripts, get_script, create_script, update_script,

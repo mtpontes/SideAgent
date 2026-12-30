@@ -648,6 +648,29 @@
     });
   }
 
+  // Fase 14.3: registro de desfazer em memoria (por documento/aba), teto 20.
+  // ponytail: array simples; type/select_option guardam estado anterior,
+  // execute_script guarda snapshot limitado do body; click e nao reversivel.
+  const UNDO_LIMIT = 20;
+  const UNDO_SNAPSHOT_LIMIT = 20000;
+  const undoStack = [];
+  function recordUndo(entry) {
+    undoStack.push(entry);
+    if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+  }
+  function setFieldValue(el, value) {
+    if (el.isContentEditable) {
+      el.textContent = value;
+    } else {
+      const tag = el.tagName.toLowerCase();
+      const proto = tag === 'textarea' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(el, value); else el.value = value;
+    }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
   const ACTIONS = {
     get_page_context(params) {
       return getPageContext(params || {});
@@ -685,10 +708,13 @@
     // Executa JavaScript arbitrario na pagina (aguarda Promise, serializa resultado).
     async execute_script({ code, timeout_ms }) {
       const timeoutMs = clampNumber(timeout_ms, 100, 15000, 5000);
+      // Fase 14.3: snapshot limitado do body antes da execucao (desfazer best-effort)
+      const snapshot = document.body ? String(document.body.innerHTML).slice(0, UNDO_SNAPSHOT_LIMIT) : null;
+      const recordSnapshot = () => { if (snapshot != null) recordUndo({ type: 'snapshot', html: snapshot, truncated: document.body?.innerHTML.length > UNDO_SNAPSHOT_LIMIT }); };
       let reason = null;
       try {
         const resp = await chrome.runtime.sendMessage({ type: 'EXEC_SCRIPT', code, timeoutMs });
-        if (resp && !resp.needFallback) return resp;
+        if (resp && !resp.needFallback) { if (resp.success) recordSnapshot(); return resp; }
         reason = resp?.error || resp?.reason || null;
       } catch {
         reason = 'background inacessivel';
@@ -696,10 +722,34 @@
       try {
         const raw = eval(code);
         const value = await withTimeout(Promise.resolve(raw), timeoutMs);
+        recordSnapshot();
         return { success: true, result: serializeScriptResult(value) };
       } catch (e) {
         return { success: false, error: reason ? `${e.message} [userScripts: ${reason}]` : e.message };
       }
+    },
+
+    undo_last_action() {
+      const entry = undoStack.pop();
+      if (!entry) return { success: false, error: 'Nenhuma acao para desfazer' };
+      if (entry.type === 'field' || entry.type === 'select') {
+        const el = querySelectorSafe(entry.selector);
+        if (!el) return { success: false, error: `Elemento nao encontrado para desfazer: ${entry.selector}` };
+        if (entry.type === 'select') {
+          el.value = entry.value;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        } else {
+          setFieldValue(el, entry.value);
+        }
+        return { success: true, undone: entry.type, selector: entry.selector };
+      }
+      if (entry.type === 'snapshot') {
+        if (!document.body) return { success: false, error: 'Sem body para restaurar' };
+        document.body.innerHTML = entry.html;
+        return { success: true, undone: 'snapshot', truncated: Boolean(entry.truncated) };
+      }
+      return { success: false, error: `Acao ${entry.type} nao e reversivel`, undone: entry.type };
     },
 
     click({ selector }) {
@@ -715,6 +765,8 @@
       } catch (e) {
         return { success: false, error: e.message };
       }
+      // Fase 14.3: click e registrado como nao reversivel (undo informa isso)
+      recordUndo({ type: 'click', selector, reversible: false });
       return { success: true, ...elementSummary(el), urlChanged: location.href !== beforeUrl };
     },
 
@@ -727,6 +779,8 @@
         return { success: false, error: tag === 'select' ? 'Use select_option para <select>' : 'Elemento nao editavel' };
       }
       if (el.disabled || el.readOnly) return { success: false, error: 'Campo desabilitado ou somente leitura' };
+      // Fase 14.3: guarda o valor anterior para undo_last_action
+      const previousValue = el.isContentEditable ? (el.textContent || '') : (el.value || '');
       el.focus();
       const value = String(text ?? '');
       const shouldClear = clear !== false;
@@ -755,6 +809,7 @@
           }
         }
       }
+      recordUndo({ type: 'field', selector, value: previousValue });
       return { success: true, tag, clear: shouldClear, submitted: Boolean(submit) };
     },
 
@@ -917,10 +972,13 @@
       }
       if (!option) return { success: false, error: 'Opcao nao encontrada' };
       if (option.disabled) return { success: false, error: 'Opcao desabilitada' };
+      // Fase 14.3: guarda a selecao anterior para undo_last_action
+      const previousValue = el.value;
       el.focus?.();
       el.value = option.value;
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
+      recordUndo({ type: 'select', selector, value: previousValue });
       return { success: true, selector: buildSelector(el), value: option.value, label: option.textContent.trim() };
     },
 

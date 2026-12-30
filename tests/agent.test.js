@@ -587,3 +587,7 @@ test('permissoes: tools de mutacao de skill sao de alto risco', () => {
   assert.equal(isHighRiskToolCall(call('toggle_skill')), true);
   assert.equal(isHighRiskToolCall(call('read_skill')), false);
 });
+
+test('permissoes: undo_last_action e de alto risco', () => {
+  assert.equal(isHighRiskToolCall({ function: { name: 'undo_last_action', arguments: '{}' } }), true);
+});
