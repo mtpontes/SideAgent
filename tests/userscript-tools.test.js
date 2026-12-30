@@ -13,10 +13,10 @@ function tc(name, args) {
 
 const SCRIPT_NAMES = [
   'get_scripts', 'get_script', 'create_script', 'update_script', 'delete_script',
-  'toggle_script', 'check_update', 'apply_update', 'get_script_logs',
+  'toggle_script', 'check_update', 'apply_update', 'get_script_diff', 'get_script_logs',
 ];
 
-test('TOOLS e SYSTEM_PROMPT expoem as 9 tools de userscript', () => {
+test('TOOLS e SYSTEM_PROMPT expoem as 10 tools de userscript', () => {
   const names = TOOLS.map((t) => t.function.name);
   for (const name of SCRIPT_NAMES) {
     assert.equal(names.includes(name), true, `tool ausente: ${name}`);
@@ -51,6 +51,9 @@ test('isUserscriptTool e toolCallToUsCommand mapeiam todas as tools', () => {
   });
   assert.deepEqual(toolCallToUsCommand(tc('apply_update', { id: 'abc' })), {
     action: 'applyUpdate', payload: { id: 'abc' },
+  });
+  assert.deepEqual(toolCallToUsCommand(tc('get_script_diff', { id: 'abc' })), {
+    action: 'getScriptDiff', payload: { id: 'abc' },
   });
   assert.deepEqual(toolCallToUsCommand(tc('get_script_logs', { scriptId: 'abc', limit: 10 })), {
     action: 'logs', payload: { scriptId: 'abc', limit: 10 },
@@ -101,6 +104,14 @@ test('normalizeUserscriptToolResult formata respostas para o agente', () => {
   assert.deepEqual(normalizeUserscriptToolResult('apply_update', {
     ok: true, id: '1', version: '2', warnings: [],
   }), { success: true, id: '1', version: '2', warnings: [] });
+
+  assert.deepEqual(normalizeUserscriptToolResult('get_script_diff', {
+    ok: true, id: '1', available: true, currentVersion: '1', newVersion: '2',
+    currentSize: 10, newSize: 12, added: 1, removed: 1, changed: 2, diff: '-a\n+b', truncated: false,
+  }), {
+    success: true, id: '1', available: true, currentVersion: '1', newVersion: '2',
+    currentSize: 10, newSize: 12, added: 1, removed: 1, changed: 2, diff: '-a\n+b', truncated: false,
+  });
 
   assert.deepEqual(normalizeUserscriptToolResult('delete_script', { ok: true, id: '1' }), { success: true, id: '1' });
   assert.deepEqual(normalizeUserscriptToolResult('toggle_script', { ok: true, enabled: true }), {

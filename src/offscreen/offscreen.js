@@ -152,6 +152,77 @@
     }
   }
 
+
+  // --- MCP: streams SSE persistentes (notificacoes de servidores/bridge) ---
+  const sseStreams = new Map();
+
+  function stopSse(id) {
+    const rec = sseStreams.get(id);
+    if (!rec) return;
+    rec.stopped = true;
+    try { rec.controller.abort(); } catch { /* ignore */ }
+    sseStreams.delete(id);
+  }
+
+  function parseSseBlock(block, onMsg) {
+    const dataLines = [];
+    for (const line of block.split('\n')) {
+      if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+    }
+    if (!dataLines.length) return;
+    const raw = dataLines.join('\n').trim();
+    if (!raw || raw === '[DONE]') return;
+    try {
+      const msg = JSON.parse(raw);
+      if (msg && msg.jsonrpc === '2.0') onMsg(msg);
+    } catch { /* ignore */ }
+  }
+
+  async function startSse(id, url, headers) {
+    stopSse(id);
+    const rec = { controller: new AbortController(), stopped: false };
+    sseStreams.set(id, rec);
+    let delay = 1500;
+    while (!rec.stopped) {
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: { Accept: 'text/event-stream', ...(headers || {}) },
+          signal: rec.controller.signal,
+        });
+        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+        delay = 1500;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (!rec.stopped) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const blocks = buffer.replace(/\r\n?/g, '\n').split('\n\n');
+          buffer = blocks.pop() || '';
+          for (const block of blocks) {
+            parseSseBlock(block, (message) => {
+              try {
+                chrome.runtime.sendMessage({ target: 'sideagent-bg', type: 'mcp.sseEvent', id, message }).catch(() => {});
+              } catch { /* ignore */ }
+            });
+          }
+        }
+      } catch (e) {
+        if (rec.stopped) break;
+      }
+      if (rec.stopped) break;
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(delay * 2, 15000);
+    }
+  }
+
+  function connectSse(msg) {
+    startSse(msg.id, msg.url, msg.headers || {});
+    return { ok: true };
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || msg.target !== 'sideagent-offscreen') return;
     if (msg.type === 'offscreen.xhr') {
@@ -164,6 +235,15 @@
       if (xhr) {
         try { xhr.abort(); } catch { /* ignore */ }
       }
+      sendResponse({ ok: true });
+      return;
+    }
+    if (msg.type === 'offscreen.mcpSseConnect') {
+      sendResponse(connectSse(msg));
+      return;
+    }
+    if (msg.type === 'offscreen.mcpSseDisconnect') {
+      stopSse(msg.id);
       sendResponse({ ok: true });
       return;
     }

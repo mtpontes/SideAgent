@@ -1,44 +1,262 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="default">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SideAgent</title>
+  <link rel="stylesheet" href="../styles/tokens.css">
+  <link rel="stylesheet" href="../styles/base.css">
+  <link rel="stylesheet" href="../styles/components.css">
   <link rel="stylesheet" href="sidebar.css">
 </head>
 <body>
   <div id="app">
-    <header id="header">
-      <div id="header-info">
-        <span id="page-indicator">Nenhuma pagina conectada</span>
-        <select id="provider-select" title="Provider"></select>
-        <select id="model-select" title="Modelo">
-          <option value="">Carregando...</option>
-        </select>
+    <aside class="rail" aria-label="Navegacao">
+      <div class="rail-brand" title="SideAgent">
+        <img src="../../icons/icon32.png" alt="" width="24" height="24">
       </div>
-      <button id="refresh-context" title="Atualizar contexto da pagina">&#x21bb;</button>
-    </header>
+      <nav class="rail-nav" aria-label="Secoes">
+        <button id="nav-chat" class="rail-item active" type="button" title="Chat" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"></path>
+          </svg>
+          <span>Chat</span>
+        </button>
+        <button id="nav-scripts" class="rail-item" type="button" title="Scripts">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m16 18 6-6-6-6"></path>
+            <path d="m8 6-6 6 6 6"></path>
+          </svg>
+          <span>Scripts</span>
+        </button>
+        <button id="nav-skills" class="rail-item" type="button" title="Skills">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"></path>
+          </svg>
+          <span>Skills</span>
+        </button>
+        <button id="nav-mcp" class="rail-item" type="button" title="MCP">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22v-5"></path>
+            <path d="M9 8V2"></path>
+            <path d="M15 8V2"></path>
+            <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"></path>
+          </svg>
+          <span>MCP</span>
+        </button>
+        <button id="nav-providers" class="rail-item" type="button" title="Provedores">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="6" rx="2"></rect>
+            <rect x="3" y="14" width="18" height="6" rx="2"></rect>
+            <path d="M7 7h.01"></path>
+            <path d="M7 17h.01"></path>
+          </svg>
+          <span>Provedores</span>
+        </button>
+        <button id="nav-config" class="rail-item" type="button" title="Configuracoes">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"></path>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+          </svg>
+          <span>Config</span>
+        </button>
+      </nav>
+    </aside>
 
-    <nav id="tabs">
-      <button id="tab-chat" class="tab active" data-tab="chat">Chat</button>
-      <button id="tab-scripts" class="tab" data-tab="scripts">Scripts</button>
-    </nav>
+    <div class="main">
+      <header id="header">
+        <div class="brand-row">
+          <span class="brand-name">SideAgent</span>
+          <span id="page-indicator" title="Pagina atual">Nenhuma pagina conectada</span>
+          <div class="header-actions">
+            <button id="refresh-context" class="btn-icon" title="Atualizar contexto da pagina" aria-label="Atualizar contexto da pagina">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 0 1-15.36 6.36L3 16"></path>
+                <path d="M3 21v-5h5"></path>
+                <path d="M3 12a9 9 0 0 1 15.36-6.36L21 8"></path>
+                <path d="M21 3v5h-5"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="header-controls">
+          <select id="provider-select" class="select" title="Provider" aria-label="Provider"></select>
+          <select id="model-select" class="select" title="Modelo" aria-label="Modelo">
+            <option value="">Carregando...</option>
+          </select>
+          <span id="connection-indicator" class="connection-dot" role="img" aria-label="Conexao com o modelo desconhecida" title="Conexao com o modelo desconhecida"></span>
+        </div>
+      </header>
 
-    <div id="chat-view" class="view active">
-      <div id="chat"></div>
+      <div id="chat-view" class="view active">
+        <div id="chat-list-panel" class="chat-list-panel" hidden>
+          <div class="chat-list-header">
+            <h2 class="view-title">Chats</h2>
+            <button id="new-chat-btn" class="btn-primary btn-small" type="button" title="Novo chat" aria-label="Novo chat">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14"></path>
+                <path d="M5 12h14"></path>
+              </svg>
+              <span>Novo chat</span>
+            </button>
+          </div>
+          <div class="chat-search-row">
+            <input id="chat-search" class="text-input" type="search" placeholder="Buscar chats..." aria-label="Buscar chats" autocomplete="off">
+            <label class="chat-filter">
+              <input id="show-archived" type="checkbox">
+              <span>Arquivados</span>
+            </label>
+          </div>
+          <div id="chat-list-banner" class="banner" role="status" hidden></div>
+          <div id="chat-list" class="chat-list"></div>
+          <div class="chat-list-footer">
+            <input id="chat-import-input" type="file" accept=".json,application/json" hidden aria-label="Selecionar arquivo JSON de chat">
+            <button id="import-chat-btn" class="btn-secondary btn-small" type="button">Importar JSON</button>
+            <button id="clear-chats-btn" class="btn-danger-ghost btn-small" type="button">Limpar todos</button>
+          </div>
+        </div>
 
-      <div id="input-area">
-        <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1"></textarea>
-        <button id="send-btn" title="Enviar">&#x27A4;</button>
+        <div id="chat-thread-panel" class="chat-thread-panel">
+          <div class="chat-thread-header">
+            <button id="chat-list-btn" class="btn-ghost btn-small" type="button" title="Ver todos os chats" aria-label="Ver todos os chats">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5"></path>
+                <path d="m12 19-7-7 7-7"></path>
+              </svg>
+              <span>Chats</span>
+            </button>
+            <button id="chat-title-btn" class="chat-title-btn" type="button" title="Renomear chat" aria-label="Renomear chat">
+              <span id="chat-title">Novo chat</span>
+            </button>
+            <input id="chat-title-input" class="text-input chat-title-input" type="text" maxlength="80" aria-label="Titulo do chat" hidden>
+            <button id="new-chat-thread-btn" class="btn-icon" type="button" title="Novo chat" aria-label="Novo chat">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14"></path>
+                <path d="M5 12h14"></path>
+              </svg>
+            </button>
+          </div>
+          <div id="chat" aria-live="polite"></div>
+
+          <div id="input-area">
+            <div id="element-picker" class="element-picker">
+              <div class="element-picker-bar">
+                <button id="element-pick-toggle" class="btn-secondary btn-small element-pick-toggle" type="button" aria-pressed="false" title="Selecionar elementos na pagina">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z"></path>
+                    <path d="M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z"></path>
+                    <path d="M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"></path>
+                  </svg>
+                  <span id="element-pick-label">Selecionar elementos</span>
+                </button>
+                <span id="element-pick-state" class="element-pick-state" hidden>Escolhendo... (Esc para sair)</span>
+                <span id="element-pick-count" class="badge badge-muted" hidden></span>
+                <span class="flex-spacer"></span>
+                <button id="element-pick-clear" class="btn-ghost btn-small" type="button" hidden>Limpar</button>
+              </div>
+              <div id="element-list" class="element-list" hidden></div>
+            </div>
+            <div id="context-meter" class="context-meter" hidden></div>
+            <div id="status-line" class="status-line" hidden>
+              <span id="typing-dots" class="typing-dots" aria-hidden="true" hidden><span></span><span></span><span></span></span>
+              <span id="status-text" role="status" aria-live="polite"></span>
+            </div>
+            <div class="composer">
+              <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1" aria-label="Mensagem"></textarea>
+              <button id="send-btn" class="btn-primary btn-send" title="Enviar" aria-label="Enviar">
+                <svg class="icon icon-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M22 2 11 13"></path>
+                  <path d="m22 2-7 20-4-9-9-4Z"></path>
+                </svg>
+                <svg class="icon icon-stop" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
 
-    <div id="scripts-view" class="view">
-      <div id="scripts-root"></div>
-    </div>
+      <div id="scripts-view" class="view">
+        <div id="scripts-root"></div>
+      </div>
 
-    <div id="status-bar">
-      <span id="status-text">Pronto</span>
+      <div id="skills-view" class="view">
+        <div id="skills-root"></div>
+      </div>
+
+      <div id="mcp-view" class="view">
+        <div id="mcp-root"></div>
+      </div>
+
+      <div id="providers-view" class="view">
+        <div id="providers-root"></div>
+      </div>
+
+      <div id="config-view" class="view">
+        <div class="config-screen">
+          <h2 class="view-title">Configuracoes</h2>
+          <div class="settings-row settings-row-column">
+            <span id="tool-capability-status">Tool calling: desconhecido</span>
+            <div class="settings-actions">
+              <button id="tool-capability-test" class="btn-secondary btn-small" type="button">Testar tool calling</button>
+              <button id="tool-capability-clear" class="btn-secondary btn-small" type="button">Esquecer resultado</button>
+            </div>
+          </div>
+          <label class="settings-row">
+            <span>Tema</span>
+            <select id="theme-select" class="select" aria-label="Tema"></select>
+          </label>
+          <label class="settings-row">
+            <span>Gerenciar contexto automaticamente por modelo</span>
+            <input id="context-budget-enabled" type="checkbox" class="switch-input" aria-label="Gerenciar contexto automaticamente por modelo">
+          </label>
+          <div class="settings-row settings-row-column context-summary-row">
+            <span id="context-status">Contexto: gerenciamento desligado</span>
+            <div class="settings-actions">
+              <button id="context-diagnostic-btn" class="btn-secondary btn-small" type="button">Diagnostico de contexto</button>
+            </div>
+          </div>
+          <div class="context-panel">
+            <div class="section-title">Contexto do modelo atual</div>
+            <div id="context-model-info" class="muted">Sem modelo selecionado</div>
+            <div class="context-override-grid">
+              <label class="field-label">Janela (tokens)<input id="context-override-window" class="text-input" type="number" min="512" max="10000000" placeholder="auto/detectado"></label>
+              <label class="field-label">Saida maxima<input id="context-override-output" class="text-input" type="number" min="64" placeholder="4096"></label>
+              <label class="field-label">Teto de entrada<input id="context-override-input" class="text-input" type="number" min="512" placeholder="auto"></label>
+            </div>
+            <div class="settings-actions">
+              <button id="context-override-save" class="btn-secondary btn-small" type="button">Salvar override</button>
+              <button id="context-override-remove" class="btn-ghost btn-small" type="button">Remover override</button>
+            </div>
+          </div>
+          <pre id="context-diagnostic-output" class="preview-box context-diagnostic" hidden></pre>
+          <label class="settings-row">
+            <span>Atualizar contexto de pagina automaticamente</span>
+            <input id="auto-refresh" type="checkbox" class="switch-input" aria-label="Atualizar contexto de pagina automaticamente">
+          </label>
+          <label class="settings-row">
+            <span>Interceptar .user.js</span>
+            <input id="auto-intercept" type="checkbox" class="switch-input" aria-label="Interceptar .user.js">
+          </label>
+          <label class="settings-row">
+            <span>Permitir execucao automatica de scripts temporarios</span>
+            <input id="auto-execute-scripts" type="checkbox" class="switch-input" aria-label="Permitir execucao automatica de scripts temporarios">
+          </label>
+          <label class="settings-row">
+            <span>Permitir criacao e atualizacao automatica de scripts guardados</span>
+            <input id="auto-save-scripts" type="checkbox" class="switch-input" aria-label="Permitir criacao e atualizacao automatica de scripts guardados">
+          </label>
+          <label class="settings-row">
+            <span>Modo dev (mostra botao de recarregar extensao)</span>
+            <input id="dev-mode" type="checkbox" class="switch-input" aria-label="Modo dev">
+          </label>
+          <div class="settings-row">
+            <button id="dev-reload" class="btn-secondary btn-small" type="button" hidden>Recarregar extensao</button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div id="modal-root" class="modal-overlay hidden"></div>

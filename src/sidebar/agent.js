@@ -1,7 +1,10 @@
 // Loop de tool calls do agente. Modulo puro: nao toca DOM nem chrome APIs —
 // recebe provider, historico e um executor de tools, e reporta via hooks.
-import { SYSTEM_PROMPT } from '../core/tools.js';
+import { SYSTEM_PROMPT, TOOLS } from '../core/tools.js';
+import { buildContextBudget } from '../core/model-context.js';
 import { LIMITS } from '../shared/constants.js';
+import { providerErrorMessage } from '../core/provider-errors.js';
+import { isExtendedToolName } from '../core/tool-capability.js';
 
 const HIGH_RISK_TOOLS = new Set([
   'execute_script',
@@ -11,10 +14,20 @@ const HIGH_RISK_TOOLS = new Set([
   'delete_script',
   'toggle_script',
   'apply_update',
+  'create_skill',
+  'update_skill',
+  'delete_skill',
+  'toggle_skill',
+  'select_option',
 ]);
 
-export function isHighRiskToolCall(toolCall) {
+// Scripts guardados que podem ser criados/atualizados sem confirmacao quando liberado.
+const AUTO_SAVE_SCRIPT_TOOLS = new Set(['create_script', 'update_script', 'apply_update']);
+
+export function isHighRiskToolCall(toolCall, permissions = {}) {
   const name = toolCall?.function?.name;
+  if (name === 'execute_script' && permissions.allowAutoExecute) return false;
+  if (AUTO_SAVE_SCRIPT_TOOLS.has(name) && permissions.allowAutoSaveScripts) return false;
   if (HIGH_RISK_TOOLS.has(name)) return true;
   if (name === 'type') {
     let args = toolCall.function.arguments;
@@ -22,6 +35,14 @@ export function isHighRiskToolCall(toolCall) {
       try { args = JSON.parse(args); } catch { args = null; }
     }
     return Boolean(args?.submit);
+  }
+  if (name === 'press_key') {
+    let args = toolCall.function.arguments;
+    if (typeof args === 'string') {
+      try { args = JSON.parse(args); } catch { args = null; }
+    }
+    const key = String(args?.key || '').toLowerCase();
+    return key === 'enter' || key === 'numpadenter';
   }
   return false;
 }
@@ -33,6 +54,12 @@ export async function runAgentLoop({
   executeTool,
   isCancelled,
   confirmAction,
+  permissions = {},
+  tools = null,
+  systemPrompt = null,
+  toolPolicy = null,
+  contextEnabled = false,
+  contextMeta = null,
   hooks = {},
 }) {
   const {
@@ -40,8 +67,14 @@ export async function runAgentLoop({
     onAssistant = () => {},
     onError = () => {},
     onStatus = () => {},
+    onToolCalls = () => {},
+    onProviderError = () => {},
+    onContextBudget = () => {},
+    onContextRetry = () => {},
   } = hooks;
 
+  const contextRetryScales = [1, 0.75, 0.5];
+  let contextRetryIndex = 0;
   let iteration = 0;
   // ponytail: guard contra loop — se o modelo repetir as mesmas tool calls, ele travou
   let prevToolSig = '';
@@ -59,15 +92,32 @@ export async function runAgentLoop({
     onStatus(`Pensando... (iteracao ${iteration})`);
 
     try {
-      const messages = [
-        { role: 'system', content: SYSTEM_PROMPT },
+      const baseSystemPrompt = systemPrompt || SYSTEM_PROMPT;
+      let messages = [
+        { role: 'system', content: baseSystemPrompt },
         ...history,
       ];
+      let requestTools = tools;
+      if (contextEnabled && contextMeta) {
+        const scale = contextRetryScales[contextRetryIndex] ?? 1;
+        const built = buildContextBudget({
+          model: contextMeta,
+          systemPrompt: baseSystemPrompt,
+          tools: tools || TOOLS,
+          history,
+          budgetScale: scale,
+        });
+        messages = [{ role: 'system', content: built.systemPrompt }, ...built.messages];
+        requestTools = built.tools;
+        try { onContextBudget(built.stats); } catch { /* ignore */ }
+      }
 
-      const msg = await provider.chat(messages, model);
+      const msg = await provider.chat(messages, model, requestTools ? { tools: requestTools } : {});
+      contextRetryIndex = 0;
       history.push(msg);
 
       if (msg.tool_calls && msg.tool_calls.length > 0) {
+        onToolCalls(msg.tool_calls);
         // ponytail: mesmo batch de tool calls duas vezes seguidas = modelo em loop
         const sig = JSON.stringify(msg.tool_calls.map(tc => [tc.function.name, tc.function.arguments]));
         if (sig === prevToolSig) {
@@ -83,7 +133,20 @@ export async function runAgentLoop({
           const parsedArgs = typeof args === 'string' ? JSON.parse(args) : (args || {});
           onToolCall(`> ${name}(${JSON.stringify(parsedArgs)})`);
 
-          if (confirmAction && isHighRiskToolCall(tc)) {
+          let decision = null;
+          if (toolPolicy) {
+            try { decision = await toolPolicy(tc, parsedArgs); } catch { decision = null; }
+          }
+          if (!decision) decision = isHighRiskToolCall(tc, permissions) ? 'ask' : 'allow';
+          if (decision === 'deny') {
+            history.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              content: JSON.stringify({ success: false, error: 'Acao bloqueada pela politica de ferramentas' }),
+            });
+            continue;
+          }
+          if (decision === 'ask' && confirmAction) {
             const approved = await confirmAction(tc, parsedArgs);
             if (!approved) {
               // fecha os tool_calls pendentes com erro para manter o historico valido
@@ -112,8 +175,8 @@ export async function runAgentLoop({
             // ponytail: trunca resultados grandes — get_page_context em paginas
             // complexas pode ter 50k+ tokens, explodindo o contexto do modelo
             const content = JSON.stringify(result);
-            const limit = name === 'get_script' || name === 'get_script_logs'
-              ? LIMITS.MAX_SCRIPT_RESULT_CHARS
+            const limit = name === 'get_script' || name === 'get_script_logs' || name === 'get_script_diff' || name === 'get_selected_elements' || isExtendedToolName(name)
+              ? LIMITS.MAX_SCRIPT_RESULT_CHARS + 2000
               : LIMITS.MAX_TOOL_RESULT_CHARS;
             const truncated = content.length > limit
               ? content.slice(0, limit) + '... [truncado]'
@@ -135,10 +198,21 @@ export async function runAgentLoop({
       onAssistant(msg.content || '');
       break;
     } catch (e) {
-      if (e.message?.includes('fetch') || e.message?.includes('Failed')) {
+      try { onProviderError(e); } catch { /* ignore */ }
+      if (contextEnabled && contextMeta && e?.code === 'CONTEXT_LENGTH_EXCEEDED' && contextRetryIndex < contextRetryScales.length - 1) {
+        contextRetryIndex++;
+        const nextScale = contextRetryScales[contextRetryIndex];
+        try { onContextRetry({ scale: nextScale, error: e }); } catch { /* ignore */ }
+        onStatus(`Contexto excedido; reduzindo orcamento (${Math.round(nextScale * 100)}%)...`);
+        iteration = Math.max(0, iteration - 1);
+        continue;
+      }
+      if (e?.code === 'TOOLS_UNSUPPORTED') {
+        onError(providerErrorMessage(e));
+      } else if (e.message?.includes('fetch') || e.message?.includes('Failed')) {
         onError(`Erro de conexao com ${provider.id}. Verifique se o servidor esta rodando.`);
       } else {
-        onError(`Erro: ${e.message}`);
+        onError(`Erro: ${providerErrorMessage(e)}`);
       }
       break;
     }

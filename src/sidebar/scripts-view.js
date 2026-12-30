@@ -3,14 +3,14 @@ import { parseUserscriptMeta } from '../core/userscript-meta.js';
 import { validateMatch } from '../core/userscript-match.js';
 import { chooseWorld, mapRunAt } from '../core/userscript-config.js';
 import { MSG } from '../shared/constants.js';
-import { els, confirmDialog } from './ui.js';
+import { els, confirmDialog, diffDialog } from './ui.js';
+import { icon } from './icons.js';
 
 const state = {
   mode: 'list',
   scripts: [],
   available: true,
   registry: null,
-  autoIntercept: true,
   banner: '',
   bannerError: false,
   selected: null,
@@ -26,7 +26,6 @@ let toolbar;
 let bannerEl;
 let contentEl;
 let menuEl;
-let autoInterceptInput;
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -99,8 +98,6 @@ async function loadScripts() {
   state.scripts = res.scripts || [];
   state.available = res.available !== false;
   state.registry = res.registry || null;
-  state.autoIntercept = res.autoIntercept !== false;
-  if (autoInterceptInput) autoInterceptInput.checked = state.autoIntercept;
 }
 
 async function loadMenuCommands() {
@@ -124,15 +121,25 @@ function render() {
   bannerEl.innerHTML = '';
   menuEl.innerHTML = '';
   if (state.banner) {
-    bannerEl.appendChild(el('div', { class: `banner${state.bannerError ? ' error' : ''}`, text: state.banner }));
+    bannerEl.appendChild(el('div', {
+      class: `banner${state.bannerError ? ' error' : ''}`,
+      role: state.bannerError ? 'alert' : 'status',
+      'aria-live': state.bannerError ? 'assertive' : 'polite',
+      text: state.banner,
+    }));
   }
   if (!state.available) {
     bannerEl.appendChild(el('div', {
-      class: 'banner',
+      class: 'banner error',
+      role: 'alert',
       text: 'chrome.userScripts indisponivel. No Chrome/Chromium 138+, abra chrome://extensions, clique em Detalhes nesta extensao e ative "Allow User Scripts"; depois recarregue a extensao.',
     }));
   } else if (state.registry && state.registry.ok === false) {
-    bannerEl.appendChild(el('div', { class: 'banner', text: state.registry.error || 'Erro no registro de userscripts' }));
+    bannerEl.appendChild(el('div', {
+      class: 'banner error',
+      role: 'alert',
+      text: state.registry.error || 'Erro no registro de userscripts',
+    }));
   }
 
   if (state.mode === 'list') {
@@ -148,14 +155,14 @@ function render() {
 function renderMenuCommands() {
   if (!state.menuCommands.length) return;
   const box = el('div', { class: 'script-card' },
-    el('div', { class: 'script-name', text: 'Comandos da pagina' }),
+    el('div', { class: 'section-title', text: 'Comandos da pagina' }),
   );
   const list = el('div', { class: 'menu-list' });
   for (const cmd of state.menuCommands) {
     const row = el('div', { class: 'menu-row' },
       el('span', { text: `${cmd.scriptName || cmd.scriptId}: ${cmd.caption}` }),
       el('button', {
-        class: 'btn-small',
+        class: 'btn-secondary btn-small',
         text: 'Executar',
         onclick: async () => {
           try {
@@ -177,15 +184,21 @@ function renderMenuCommands() {
 
 function renderList() {
   if (!state.scripts.length) {
-    contentEl.appendChild(el('div', { class: 'muted', text: 'Nenhum userscript instalado.' }));
+    contentEl.appendChild(el('div', { class: 'empty-state' },
+      icon('download'),
+      el('div', { class: 'section-title', text: 'Nenhum userscript criado' }),
+      el('div', { class: 'muted', text: 'Clique em Criar para adicionar um script por URL, arquivo ou codigo.' }),
+    ));
     return;
   }
   for (const s of state.scripts) {
-    const title = `${s.name || '(sem nome)'} ${s.version ? `v${s.version}` : ''}`;
+    const title = s.name || '(sem nome)';
     const checkbox = el('input', {
       type: 'checkbox',
+      class: 'switch-input',
       checked: s.enabled !== false,
       title: s.enabled !== false ? 'Desativar' : 'Ativar',
+      'aria-label': `${s.enabled !== false ? 'Desativar' : 'Ativar'} ${title}`,
       onchange: async (e) => {
         const want = e.target.checked;
         const ok = await confirmDialog({
@@ -205,20 +218,19 @@ function renderList() {
       },
     });
     const actions = el('div', { class: 'script-actions' },
-      el('button', { class: 'btn-small', text: 'Editar', onclick: () => openEditor(s.id) }),
+      el('button', { class: 'btn-secondary btn-small', onclick: () => openEditor(s.id) }, icon('edit'), 'Editar'),
       el('button', {
-        class: 'btn-small',
-        text: 'Remover',
+        class: 'btn-secondary btn-small',
         onclick: async () => {
           const ok = await confirmDialog({
-            title: 'Remover script',
-            message: `Remover "${s.name || s.id}"? Os valores GM deste script tambem serao apagados.`,
-            confirmText: 'Remover',
+            title: 'Excluir script',
+            message: `Excluir "${s.name || s.id}"? Os valores GM deste script tambem serao apagados.`,
+            confirmText: 'Excluir',
           });
           if (!ok) return;
           try {
             await usCmd('delete', { id: s.id });
-            setBanner('Script removido.');
+            setBanner('Script excluido.');
             await loadScripts();
             await loadMenuCommands();
           } catch (err) {
@@ -226,12 +238,27 @@ function renderList() {
           }
           render();
         },
-      }),
+      }, icon('trash'), 'Excluir'),
     );
     if (s.pendingUpdate) {
       actions.appendChild(el('button', {
-        class: 'btn-small btn-primary',
-        text: `Atualizar v${s.pendingUpdate.version}`,
+        class: 'btn-secondary btn-small',
+        onclick: async () => {
+          try {
+            const res = await usCmd('getScriptDiff', { id: s.id });
+            await diffDialog({
+              title: `Diff: ${s.name || s.id}`,
+              summary: `v${res.currentVersion || '?'} -> v${res.newVersion || '?'} · +${res.added} -${res.removed} linhas${res.truncated ? ' · diff truncado' : ''}`,
+              diff: res.diff || '',
+            });
+          } catch (err) {
+            setBanner(String(err.message || err), true);
+          }
+          render();
+        },
+      }, icon('eye'), 'Ver diff'));
+      actions.appendChild(el('button', {
+        class: 'btn-primary btn-small',
         onclick: async () => {
           const extra = s.pendingUpdate.sourceChanged ? '\n\nA origem do update mudou em relacao a instalacao.' : '';
           const ok = await confirmDialog({
@@ -250,13 +277,21 @@ function renderList() {
           }
           render();
         },
-      }));
+      }, icon('download'), `Atualizar v${s.pendingUpdate.version}`));
     }
-    const card = el('div', { class: 'script-card' },
+    const metaParts = [s.namespace || 'sem namespace'];
+    if (Array.isArray(s.matches) && s.matches.length) {
+      metaParts.push(`${s.matches.length} match${s.matches.length > 1 ? 'es' : ''}`);
+    }
+    if (s.pendingUpdate) metaParts.push(`update v${s.pendingUpdate.version} disponivel`);
+    const card = el('div', { class: `script-card${s.enabled === false ? ' is-disabled' : ''}` },
       el('div', { class: 'script-card-top' },
-        el('div', {},
-          el('div', { class: 'script-name', text: title }),
-          el('div', { class: 'script-meta', text: `${s.namespace || '(sem namespace)'}` }),
+        el('div', { class: 'script-heading' },
+          el('div', { class: 'script-title-row' },
+            el('div', { class: 'script-name', text: title }),
+            s.version ? el('span', { class: 'badge', text: `v${s.version}` }) : null,
+          ),
+          el('div', { class: 'script-meta', text: metaParts.join(' · '), title: (s.matches || []).join('\n') }),
         ),
         checkbox,
       ),
@@ -286,6 +321,7 @@ function renderEditor() {
   const editor = el('textarea', {
     class: 'code-editor',
     value: state.editSource,
+    'aria-label': 'Codigo do userscript',
     oninput: (e) => {
       state.editSource = e.target.value;
       updatePreviewBox(state.editSource, previewBox);
@@ -299,12 +335,6 @@ function renderEditor() {
       render();
       return;
     }
-    const ok = await confirmDialog({
-      title: 'Salvar script',
-      message: `Salvar alteracoes em "${record.meta?.name || record.id}"?\n\n${info.text}`,
-      confirmText: 'Salvar',
-    });
-    if (!ok) return;
     try {
       await usCmd('save', { id: record.id, source: state.editSource });
       const res = await usCmd('get', { id: record.id });
@@ -322,8 +352,7 @@ function renderEditor() {
     text: JSON.stringify(record.values || {}, null, 2),
   });
   const clearValues = el('button', {
-    class: 'btn-secondary',
-    text: 'Limpar valores GM',
+    class: 'btn-danger-ghost btn-small',
     onclick: async () => {
       const ok = await confirmDialog({
         title: 'Limpar valores GM',
@@ -340,21 +369,31 @@ function renderEditor() {
       }
       render();
     },
-  });
+  }, icon('trash'), 'Limpar valores');
   contentEl.append(
     el('div', { class: 'scripts-toolbar' },
-      el('button', { class: 'btn-secondary', text: 'Voltar', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }),
-      el('button', { class: 'btn-primary', text: 'Salvar', onclick: save }),
+      el('button', { class: 'btn-ghost btn-small', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }, icon('arrowLeft'), 'Voltar'),
+      el('span', { class: 'flex-spacer' }),
+      el('button', { class: 'btn-primary btn-small', onclick: save }, icon('save'), 'Salvar'),
     ),
-    el('div', { class: 'script-name', text: `${record.meta?.name || record.id} ${record.meta?.version ? `v${record.meta.version}` : ''}` }),
-    el('div', { class: 'muted', text: `ID: ${record.id}` }),
-    el('div', { class: 'field-label', text: 'Codigo (metadata + corpo)' }),
-    editor,
-    el('div', { class: 'field-label', text: 'Pre-visualizacao' }),
-    previewBox,
-    el('div', { class: 'field-label', text: 'Valores GM (storage do script)' }),
-    clearValues,
-    valuesBox,
+    el('div', { class: 'script-card' },
+      el('div', { class: 'script-title-row' },
+        el('div', { class: 'script-name', text: record.meta?.name || record.id }),
+        record.meta?.version ? el('span', { class: 'badge', text: `v${record.meta.version}` }) : null,
+      ),
+      el('div', { class: 'muted', text: `ID: ${record.id}` }),
+      el('div', { class: 'field-label', text: 'Codigo (metadata + corpo)' }),
+      editor,
+      el('div', { class: 'field-label', text: 'Pre-visualizacao' }),
+      previewBox,
+    ),
+    el('div', { class: 'script-card' },
+      el('div', { class: 'script-card-top' },
+        el('div', { class: 'section-title', text: 'Valores GM (storage do script)' }),
+        clearValues,
+      ),
+      valuesBox,
+    ),
   );
 }
 
@@ -380,12 +419,14 @@ function renderInstall() {
     class: 'text-input',
     placeholder: 'https://.../script.user.js',
     value: state.installUrl || '',
+    'aria-label': 'URL do userscript',
   });
   const previewBox = el('pre', { class: 'preview-box' });
   const editor = el('textarea', {
     class: 'code-editor',
     value: state.installSource,
     placeholder: '// ==UserScript== ... // ==/UserScript==',
+    'aria-label': 'Codigo do userscript',
     oninput: (e) => {
       state.installSource = e.target.value;
       updatePreviewBox(state.installSource, previewBox);
@@ -413,21 +454,21 @@ function renderInstall() {
   const install = async () => {
     const info = parsePreview(state.installSource);
     if (info.parsed.errors.length || !info.parsed.meta) {
-      setBanner('Metadata invalida; corrija os erros antes de instalar.', true);
+      setBanner('Metadata invalida; corrija os erros antes de criar.', true);
       render();
       return;
     }
     const ok = await confirmDialog({
-      title: 'Instalar userscript',
-      message: `Instalar "${info.parsed.meta.name}"?\n\n${info.text}\n\nO script executara codigo arbitrario nas paginas que casarem com os padroes.`,
-      confirmText: 'Instalar',
+      title: 'Criar userscript',
+      message: `Criar "${info.parsed.meta.name}"?\n\n${info.text}\n\nO script executara codigo arbitrario nas paginas que casarem com os padroes.`,
+      confirmText: 'Criar',
     });
     if (!ok) return;
-    setBanner('Instalando e baixando dependencias...');
+    setBanner('Criando e baixando dependencias...');
     render();
     try {
       const res = await usCmd('install', { source: state.installSource, url: state.installUrl });
-      setBanner(res.updated ? 'Script existente atualizado.' : 'Script instalado.');
+      setBanner(res.updated ? 'Script existente atualizado.' : 'Script criado.');
       await loadScripts();
       await loadMenuCommands();
       state.mode = 'list';
@@ -440,6 +481,7 @@ function renderInstall() {
   const fileInput = el('input', {
     type: 'file',
     accept: '.user.js,.js,text/javascript',
+    'aria-label': 'Selecionar arquivo .user.js',
     onchange: (e) => loadFileIntoInstall(e.target.files?.[0]),
   });
 
@@ -451,17 +493,21 @@ function renderInstall() {
 
   contentEl.append(
     el('div', { class: 'scripts-toolbar' },
-      el('button', { class: 'btn-secondary', text: 'Cancelar', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }),
-      el('button', { class: 'btn-primary', text: 'Instalar', onclick: install }),
+      el('button', { class: 'btn-ghost btn-small', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }, icon('arrowLeft'), 'Voltar'),
+      el('h2', { class: 'view-title', text: 'Criar userscript' }),
+      el('span', { class: 'flex-spacer' }),
+      el('button', { class: 'btn-primary btn-small', onclick: install }, icon('plus'), 'Criar'),
     ),
-    el('div', { class: 'field-label', text: 'Instalar por URL' }),
-    el('div', { class: 'scripts-toolbar' }, urlInput, el('button', { class: 'btn-secondary', text: 'Baixar', onclick: download })),
-    el('div', { class: 'field-label', text: 'Arquivo .user.js' }),
-    fileInput,
-    el('div', { class: 'field-label', text: 'Ou cole o codigo' }),
-    editor,
-    el('div', { class: 'field-label', text: 'Pre-visualizacao' }),
-    previewBox,
+    el('div', { class: 'script-card' },
+      el('div', { class: 'field-label', text: 'Criar por URL' }),
+      el('div', { class: 'scripts-toolbar' }, urlInput, el('button', { class: 'btn-secondary btn-small', onclick: download }, icon('download'), 'Baixar')),
+      el('div', { class: 'field-label', text: 'Arquivo .user.js' }),
+      fileInput,
+      el('div', { class: 'field-label', text: 'Ou cole o codigo' }),
+      editor,
+      el('div', { class: 'field-label', text: 'Pre-visualizacao' }),
+      previewBox,
+    ),
   );
 }
 
@@ -470,15 +516,13 @@ export function initScriptsView() {
   if (!root) return;
   root.innerHTML = '';
   toolbar = el('div', { class: 'scripts-toolbar' },
-    el('button', { class: 'btn-primary', text: 'Instalar', onclick: openInstall }),
+    el('button', { class: 'btn-primary', onclick: openInstall }, icon('plus'), 'Criar'),
     el('button', {
       class: 'btn-secondary',
-      text: 'Atualizar lista',
       onclick: async () => { await refresh(); },
-    }),
+    }, icon('refresh'), 'Atualizar'),
     el('button', {
       class: 'btn-secondary',
-      text: 'Checar updates',
       onclick: async () => {
         setBanner('Checando updates...');
         render();
@@ -498,29 +542,11 @@ export function initScriptsView() {
         }
         render();
       },
-    }),
+    }, icon('download'), 'Checar updates'),
   );
-  autoInterceptInput = el('input', {
-    type: 'checkbox',
-    checked: state.autoIntercept,
-    onchange: async (e) => {
-      const want = e.target.checked;
-      try {
-        const res = await usCmd('setAutoIntercept', { enabled: want });
-        state.autoIntercept = res.enabled !== false;
-        setBanner(state.autoIntercept ? 'Interceptacao de .user.js ativada.' : 'Interceptacao de .user.js desativada.');
-      } catch (err) {
-        state.autoIntercept = !want;
-        e.target.checked = state.autoIntercept;
-        setBanner(String(err.message || err), true);
-      }
-      render();
-    },
-  });
-  toolbar.append(el('label', { class: 'muted' }, autoInterceptInput, ' Interceptar .user.js'));
   bannerEl = el('div', {});
   menuEl = el('div', {});
-  contentEl = el('div', {});
+  contentEl = el('div', { class: 'scripts-content' });
   root.append(toolbar, bannerEl, menuEl, contentEl);
   render();
 }

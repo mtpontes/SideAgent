@@ -1,45 +1,58 @@
 // Provider Ollama (API nativa local) como adapter no contrato de providers.
-// ponytail: sem SDK — fetch direto, o minimo necessario.
 import { TOOLS } from '../core/tools.js';
+import { providerFetchJson, providerHeaders, joinUrl } from './http.js';
 
-const OLLAMA_HOST = 'http://localhost:11434';
-
-export const ollama = {
-  id: 'ollama',
-  label: 'Ollama',
-  // ponytail: modelo preferencial quando instalado — senao, o primeiro da lista
-  preferredModel: 'llama3.1',
-
-  async listModels() {
-    try {
-      const res = await fetch(`${OLLAMA_HOST}/api/tags`, { signal: AbortSignal.timeout(3000) });
-      if (!res.ok) return { ok: false, error: `Status ${res.status}` };
-      const data = await res.json();
-      const models = data.models?.map(m => m.name) || [];
-      return { ok: true, models };
-    } catch (e) {
-      return { ok: false, error: e.message };
-    }
-  },
-
-  async chat(messages, model) {
-    const res = await fetch(`${OLLAMA_HOST}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        messages,
-        tools: TOOLS,
-        stream: false,
-      }),
+export async function listModelInfos(config, def) {
+  const url = joinUrl(config.baseUrl, '/api/tags');
+  const headers = providerHeaders(config, { Accept: 'application/json' });
+  const data = await providerFetchJson({
+    url, method: 'GET', headers,
+    timeoutMs: Math.min(config.timeoutMs || 30000, 4000), label: def.label, secrets: [config.apiKey],
+  });
+  const loaded = new Map();
+  try {
+    const psUrl = joinUrl(config.baseUrl, '/api/ps');
+    const ps = await providerFetchJson({
+      url: psUrl, method: 'GET', headers,
+      timeoutMs: Math.min(config.timeoutMs || 30000, 2000), label: def.label, secrets: [config.apiKey],
     });
-
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Ollama error ${res.status}: ${text}`);
+    for (const item of Array.isArray(ps?.models) ? ps.models : []) {
+      const name = item?.name || item?.model;
+      const ctx = Number(item?.context_length);
+      if (typeof name === 'string' && Number.isFinite(ctx) && ctx >= 512) {
+        loaded.set(name, Math.trunc(ctx));
+      }
     }
+  } catch { /* /api/ps e opcional */ }
+  const out = [];
+  for (const m of Array.isArray(data?.models) ? data.models : []) {
+    const name = m?.name;
+    if (typeof name !== 'string' || !name) continue;
+    const contextWindow = loaded.get(name) || loaded.get(String(name).replace(/:latest$/, ''));
+    out.push({ id: name, ...(contextWindow ? { contextWindow } : {}) });
+  }
+  return out;
+}
 
-    const data = await res.json();
-    return data.message;
-  },
-};
+export async function listModels(config, def) {
+  return (await listModelInfos(config, def)).map((m) => m.id);
+}
+
+export async function chat(config, def, messages, model, options = {}) {
+  const tools = options.tools ?? TOOLS;
+  const payload = { model, messages, stream: false };
+  if (Array.isArray(tools) && tools.length) payload.tools = tools;
+  if (options.maxTokens) payload.options = { num_predict: options.maxTokens };
+  const url = joinUrl(config.baseUrl, '/api/chat');
+  const data = await providerFetchJson({
+    url, method: 'POST', headers: providerHeaders(config, { 'Content-Type': 'application/json' }), body: payload,
+    timeoutMs: config.timeoutMs, label: def.label, secrets: [config.apiKey],
+  });
+  if (!data?.message) throw new Error(`${def.label} retornou resposta sem message`);
+  const msg = data.message;
+  return {
+    role: 'assistant',
+    content: typeof msg.content === 'string' ? msg.content : '',
+    ...(Array.isArray(msg.tool_calls) && msg.tool_calls.length ? { tool_calls: msg.tool_calls } : {}),
+  };
+}

@@ -4,16 +4,46 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 
 ## Features
 
-- **Dois providers**: Ollama (local) e Basalt (API Anthropic local)
+- **Provedores**: locais-first (Basalt, Ollama, LM Studio, vLLM, llama.cpp server, LocalAI, Jan, text-generation-webui, KoboldCpp), OpenAI-compatible custom/presets (OpenRouter, Groq, Together, DeepSeek, Mistral, xAI), OpenAI, Anthropic e Gemini
 - **Manipulacao total do DOM**: o agente pode executar JavaScript arbitrario na pagina
 - **Tool calls nativas**: clique, digitar, extrair texto, screenshot e script customizado
 - **Modelos dinamicos**: lista automaticamente os modelos disponiveis em cada provider
 - **Contexto de pagina**: o agente ve automaticamente a pagina onde esta
+- **Contexto por modelo (experimental, flag desligada por padrao)**: flag nas
+  Configuracoes (default desligada) para estimar tokens, adaptar historico/tool results a
+  janela do modelo, detectar/catalogar contexto (Ollama `/api/ps`, Gemini, etc.), permitir
+  override manual e exibir diagnostico/medidor; quando desligada mantem o envio anterior
+- **Selecao de elementos**: modo inspetor na pagina com destaque persistente, badges
+  numerados, hover/tooltip, clicar de novo remove o item, lista na sidebar
+  (remover/limpar/hover destaca) e acesso do
+  agente por `get_selected_elements`/`selectedElements` para referenciar "elemento N"
+- **Navegacao por rail**: painel lateral fixo com telas Chat, Scripts, Skills, MCP, Provedores e Config
+- **Multiplos chats**: historico de conversas com lista, busca, fixar, arquivar, duplicar,
+  renomear, excluir, exportar/importar JSON e migracao do historico antigo; cada chat tem
+  seu proprio contexto e o rail lembra a tela/conversa/script abertos
+- **Temas**: escuro neutro (padrao) e Shades of Purple (inspirado no tema VS Code),
+  selecionaveis na tela Config; tokens/componentes em `src/styles` e guia em
+  `DESIGN_SYSTEM.md`
+- **Contexto automatico**: atualiza o contexto da pagina ao trocar de aba/navegar e antes de
+  enviar mensagens (ativavel/desativavel nas configuracoes); indicador de pagina e status
+  de conexao ao vivo no header
 - **Gerenciador de userscripts**: aba Scripts na sidebar para instalar por URL/colar/drop,
   editar, ativar/desativar, remover, ver valores GM/menus/updates; o agente tambem cria,
   edita e depura userscripts (com confirmacao de alto risco e logs via `GM_log`);
-  interceptacao automatica de `.user.js` (pagina de instalacao propria, com toggle na aba
-  Scripts) e suporte a `GM_audio`/`window.onurlchange`
+  interceptacao automatica de `.user.js` (pagina de instalacao propria, com toggle na tela
+  Config) e suporte a `GM_audio`/`window.onurlchange`
+- **Skills**: tela propria para criar/importar/editar/exportar skills (`SKILL.md` +
+  arquivos de referencia); o agente recebe indice compacto no prompt e usa tools
+  `list_skills`/`read_skill`/`read_skill_file` + mutacoes confirmadas
+- **MCP (cliente)**: tela propria para servidores MCP HTTP/SSE e stdio (via bridge local
+  `node mcp/bridge.mjs --port 8765 --token <token>`, Node 22 sem dependencias); tools
+  dinamicas `mcp__servidor__tool` com politica ask/allow/deny, resources/prompts e auditoria
+- **Tool capability por modelo**: probe de tool calling persistido por provider/modelo/endpoint;
+  quando o modelo nao suporta, skills e MCP ficam desativados apenas para ele (troque de
+  modelo ou reteste em Config)
+- **Tela Provedores**: baseURL, API key (storage.local ou apenas sessao), headers extras,
+  modelo padrao, presets locais/OpenAI-compatible, testar conexao e status online/offline;
+  ultimo provider/modelo lembrado; sem streaming SSE na v1
 
 ## Instalacao
 
@@ -39,16 +69,41 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 3. Selecione "Basalt" no dropdown de provider
 4. O modelo sera carregado automaticamente
 
+### Outros providers
+
+Abra a tela **Provedores** no rail para configurar:
+
+- locais OpenAI-compatible: LM Studio (`:1234/v1`), vLLM (`:8000/v1`), llama.cpp server
+  (`:8080/v1`), LocalAI (`:8080/v1`), Jan (`:1337/v1`), text-generation-webui (`:5000/v1`),
+  KoboldCpp (`:5001/v1`) e OpenAI-compatible custom;
+- nuvem: OpenAI, Anthropic, Gemini e presets OpenAI-compatible (OpenRouter, Groq, Together,
+  DeepSeek, Mistral, xAI);
+- API key: por padrao em `chrome.storage.local` (mascarada), ou apenas na sessao
+  (`chrome.storage.session`) desmarcando "Salvar chave neste navegador"; botao para remover.
+- BaseURL remota exige HTTPS; HTTP e permitido para localhost/LAN privada com aviso.
+
 ## Tools disponiveis
 
-O agente pode usar as seguintes ferramentas:
+O agente pode usar as seguintes ferramentas de pagina:
 
-- **get_page_context()**: Retorna URL, titulo, HTML da pagina
-- **execute_script({code})**: Executa JavaScript arbitrario na pagina. Em paginas com CSP restritivo (que bloqueiam `eval`), o codigo e executado via `chrome.userScripts` no mundo USER_SCRIPT, isento do CSP da pagina — requer Chrome 135+; no Chrome 138+ ative uma vez "Permitir user scripts" (Allow user scripts) na pagina de detalhes da extensao em `chrome://extensions`. Sem a API disponivel, cai no eval local (que falha onde o CSP bloqueia).
-- **click({selector})**: Clica em um elemento CSS selector
-- **type({selector, text, submit})**: Digita em um campo de input
-- **extract_text({selector})**: Extrai texto de um elemento
-- **screenshot()**: Captura screenshot da aba visivel
+- **get_page_context({selector?, include_html?, include_text?, interactive_limit?, max_chars?})**: Retorna URL, titulo, texto/interativos/scroll e elementos selecionados; HTML bruto e opcional (`include_html:true`) e limitado; `selector` foca um elemento/subarvore.
+- **execute_script({code, timeout_ms?})**: Executa JavaScript arbitrario na pagina (aguarda Promise, serializa objetos como JSON, timeout configuravel). Em paginas com CSP restritivo depende de `chrome.userScripts` (Chrome 138+: ative "Allow user scripts" em `chrome://extensions`); sem a API cai no eval local quando permitido.
+- **click({selector})**: Clica em um elemento validando visibilidade/habilitacao; rola para a viewport se preciso.
+- **type({selector, text, submit?, clear?})**: Digita em input/textarea/contenteditable, com limpeza/append e submit opcional.
+- **extract_text({selector?, max_chars?})**: Extrai texto visivel com limite.
+- **screenshot({format?, quality?})**: Captura screenshot da aba de contexto (precisa estar ativa); PNG/JPEG.
+- **get_selected_elements({number?})**: Elementos selecionados pelo picker, numerados, com seletor CSS e atributos (dados nao-confiaveis).
+- **wait_for({selector?, text?, state?, timeout_ms?})**: Aguarda elemento visivel/anexado/oculto ou texto na pagina.
+- **hover({selector})**: Dispara hover (menus/tooltips).
+- **press_key({key, selector?, modifiers?})**: Pressiona tecla no elemento focado/seletor; Enter pede confirmacao.
+- **scroll({selector?, direction?, amount?})**: Rola a pagina ou traz um elemento para a viewport.
+- **select_option({selector, value?, label?})**: Seleciona opcao em `<select>` (pede confirmacao).
+- **extract_links({selector?, limit?})**: Extrai links (texto, href, selector).
+- **extract_table({selector})**: Extrai tabela HTML (headers + linhas).
+
+O agente tambem tem tools de userscripts (`get_scripts` a `get_script_diff`, incluindo
+diff de update somente leitura antes de `apply_update`), skills, MCP e a tool
+`get_selected_elements` integrada ao picker.
 
 ## Exemplos de uso
 
@@ -82,10 +137,13 @@ Para verificar manualmente se o Basalt esta acessivel:
 ## Estrutura
 
 - `manifest.json` - Manifesto da extensao (Manifest V3)
+- `src/styles/` - Design system: `tokens.css` (tokens/temas `default` e
+  `shades-of-purple`), `base.css`, `components.css`; `src/shared/theme.js` gerencia o tema
 - `src/sidebar/` - Interface e logica do chat: `sidebar.html`, `sidebar.css`,
-  `main.js` (orquestracao), `ui.js` (DOM/render), `agent.js` (loop de tool calls),
-  `page.js` (injecao do content script, sendToPage, screenshot), `storage.js` (historico),
-  `scripts-view.js` (aba Scripts: install/editor/valores/menus/updates)
+  `main.js` (orquestracao), `ui.js` (DOM/render), `chats-view.js` (lista/thread de chats),
+  `agent.js` (loop de tool calls), `page.js` (injecao do content script, sendToPage,
+  screenshot), `storage.js` (store multi-chat), `scripts-view.js` (tela Scripts:
+  editor/valores/menus/updates)
 - `src/background/userscripts/` - gerenciador de userscripts (store, registry, bridge,
   values, commands, installer, update, xhr offscreen/DNR, downloads, notifications);
   `src/userscripts/runtime/` - companion/transportes estaticos; `src/offscreen/` - offscreen
@@ -93,7 +151,8 @@ Para verificar manualmente se o Basalt esta acessivel:
 - `src/content/content.js` - Content script (executa as acoes no DOM)
 - `src/providers/` - Registry (`index.js`) e adapters Ollama (`ollama.js`) e Basalt (`basalt.js`)
 - `src/core/` - Logica pura testavel: `tools.js` (TOOLS + SYSTEM_PROMPT),
-  `anthropic.js` (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite)
+  `anthropic.js` (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite),
+  `chats.js` (titulos/preview/ordenacao/busca/export-import de chats), `markdown.js`
 - `src/background/` - Service worker (`index.js`) e execucao via userScripts (`exec-script.js`)
 - `src/shared/constants.js` - Tipos de mensagem, caminho do content script, chaves e limites
 - `tests/` - Testes unitarios (`node --test`)
@@ -104,6 +163,11 @@ Para verificar manualmente se o Basalt esta acessivel:
 Nenhuma build step - vanilla JS puro com ES modules nativos. Edite os arquivos e
 recarregue a extensao no Chrome. Detalhes de arquitetura e regras para novas features
 estao em `ARCHITECTURE.md`.
+
+Hot reload (opcional): ative "Modo dev" nas Configuracoes para mostrar o botao
+"Recarregar extensao", ou rode `npm run dev:reload` com o Chrome aberto em
+`--remote-debugging-port=9222` para recarregar automaticamente ao editar `src/` ou
+`manifest.json` (via CDP, sem nova permissao no manifest).
 
 ## Permissões do manifest
 
@@ -165,12 +229,13 @@ A conexao se restabelece sozinha.
 ### Historico de conversa nao sobrevivia a recarga
 
 Fechar a sidebar ou recarregar a extensao apagava o chat. Solucao: persistencia
-em `chrome.storage.local` (chave `chatHistory`, ultimas 100 mensagens), salvando
-ja na entrada de cada mensagem do usuario. Detalhe chato: se a extensao recarregar
-no MEIO do loop de tool calls, o historico salvo fica parcial (tool_use sem
-tool_result correspondente) e os providers rejeitam a requisicao. `restoreHistory`
-por isso remove mensagens orfas (assistant com tool_calls e tool results
-sem par) na restauracao.
+em `chrome.storage.local` (`chat:index` + `chat:<id>`, ultimas 100 mensagens por chat),
+salvando ja na entrada de cada mensagem do usuario. Detalhe chato: se a extensao
+recarregar no MEIO do loop de tool calls, o historico salvo fica parcial (tool_use sem
+tool_result correspondente) e os providers rejeitam a requisicao. Por isso a
+restauracao remove mensagens orfas (assistant com tool_calls e tool results sem par).
+O formato antigo de chave unica `chatHistory` e migrado automaticamente para um chat
+"Conversa" na primeira abertura.
 
 ### API Anthropic exige tool_results agrupados
 
@@ -205,7 +270,7 @@ e disparar eventos `input` e `change` manualmente (trick do React).
 
 - A extensao precisa de permissao para todas as URLs (`<all_urls>`) para funcionar em qualquer site
 - O agente pode executar JavaScript arbitrario - use apenas em sitios confiaveis
-- O historico de conversa e persistido em `chrome.storage.local` (chave `chatHistory`,
-  ultimas 100 mensagens) e sobrevive a recarga da extensao e a fechar/abrir o painel
+- Os chats sao persistidos em `chrome.storage.local` (`chat:index` + `chat:<id>`, ultimas
+  100 mensagens por chat) e sobrevivem a recarga da extensao e a fechar/abrir o painel
 - O modelo escolhido precisa suportar tool calling para o agente funcionar (ex.: llama3.1)
 - Em `chrome://` e paginas da web store a injecao e ignorada silenciosamente

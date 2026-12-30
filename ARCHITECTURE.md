@@ -18,6 +18,8 @@ Este documento e a referencia para novas features, incluindo as fases 2 e 3 do `
   provider/executor/hooks).
 - **Chrome APIs so na borda.** `chrome.*` aparece em `src/sidebar/page.js`,
   `src/sidebar/storage.js`, `src/background/*` e `src/content/content.js`.
+- **Navegacao por rail:** a sidebar usa um rail lateral fixo (`Chat`, `Scripts`, `Config`)
+  que troca telas em `ui.switchScreen`; `Config` virou tela dedicada (sem popover no header).
 - **Sem globais.** Estado da UI vive em `src/sidebar/main.js`; nada e pendurado em
   `window` (unica excecao: o guard `window.__aiSidebarInjected` do content script).
 - **Seguranca preservada.** As mitigacoes listadas em `AGENTS.md` continuam obrigatorias.
@@ -35,6 +37,10 @@ src/
     tools.js                   TOOLS (function calling) + SYSTEM_PROMPT
     anthropic.js               toAnthropicTools / toAnthropicMessages / fromAnthropicResponse
     history.js                 sanitizeHistory / trimHistory
+    chats.js                   titulos, preview, ordenacao/busca, indice, export/import
+    element-selection.js       normalizacao/rotulo/limites de elementos selecionados
+    markdown.js                parser minimo para mensagens do agente
+    model-context.js           janela/catalogo/override, estimativa de tokens, budgeter
   providers/
     index.js                   PROVIDERS (registry) + getProvider; ordem = ordem na UI
     ollama.js                  adapter Ollama (API nativa, localhost:11434)
@@ -42,15 +48,18 @@ src/
   sidebar/
     sidebar.html / sidebar.css UI do side panel
     main.js                    entry: estado, eventos, init, orquestracao
-    ui.js                      refs DOM + render (mensagens, status, selects)
+    ui.js                      refs DOM + render (mensagens, status, selects, modal)
+    chats-view.js              lista/historico de chats e cabecalho da conversa
+    elements-view.js           barra/lista de elementos selecionados (picker)
+    context-config.js          flag ui:contextBudget e overrides context:modelOverrides
     agent.js                   loop de tool calls (provider-agnostic, testavel)
     page.js                    injecao do content script, sendToPage, screenshot, tool call
-    storage.js                 leitura/escrita do chatHistory em chrome.storage.local
+    storage.js                 store multi-chat em chrome.storage.local + migracao
   background/
     index.js                   entry do service worker: configureWorld, onClicked, roteador
     exec-script.js             execInPage via chrome.userScripts (ponto de extensao da fase 2)
   content/
-    content.js                 acoes no DOM (get_page_context, execute_script, click, type, extract_text)
+    content.js                 acoes no DOM + picker de elementos (overlay/acoes/selectedElements)
 tests/
   anthropic.test.js
   history.test.js
@@ -77,8 +86,11 @@ tests/
   cancelamento. Nao conhece DOM, chrome nem provider concreto.
 - `sidebar/page.js` - re-injeta o content script antes de cada chamada (auto-recuperacao
   apos reload da aba), envia `TO_PAGE` e trata `screenshot` via `captureVisibleTab`.
-- `sidebar/storage.js` - persistencia (`chatHistory`), aplicando sanitizacao no load e
-  limite no save.
+- `core/chats.js` - funcoes puras de chat (titulo automatico, preview, busca/ordenacao,
+  normalizacao de indice, export/import).
+- `sidebar/storage.js` - store multi-chat: indice `chat:index` + registros `chat:<id>`,
+  CRUD/pin/archive/duplicate/clear/export/import, migracao do legado, fila + Web Locks,
+  sync por `storage.onChanged`, sanitizacao no load e limite no save.
 - `background/index.js` - roteador `HANDLERS` por `msg.type`: `TO_PAGE` (repassa para a
   aba) e `EXEC_SCRIPT` (delega para `exec-script.js`); abre side panel e injeta content
   script no clique do icone.
@@ -94,7 +106,7 @@ tests/
 
 ```
 sidebar/main.js
-  -> salva mensagem do usuario em chatHistory
+  -> salva mensagem do usuario no chat ativo (chat:<id> + chat:index)
   -> runAgentLoop (sidebar/agent.js)
        -> monta [system, ...history]
        -> provider.chat(messages, model)   (providers/ollama.js | basalt.js)
@@ -108,7 +120,7 @@ sidebar/main.js
                         -> content/content.js ACTION[name]
               -> push tool result (truncado em 3000 chars, screenshot vira texto)
        -> repete ate resposta final, teto, loop repetido ou cancelamento
-  -> salva chatHistory, ui.setProcessing(false)
+  -> salva chat ativo, ui.setProcessing(false), chatsView.setBusy(false)
 ```
 
 ### execute_script
@@ -131,11 +143,24 @@ content/execute_script
 - `content.js` e um IIFE: se `window.__aiSidebarInjected` ja existe, retorna sem
   redeclarar nada nem duplicar listener.
 
-### Persistencia
+### Persistencia (Fase 12)
 
-- Chave unica `chatHistory` em `chrome.storage.local` (lista flat, ultimas 100 mensagens).
-- Grava ja na entrada da mensagem do usuario e ao final do turno.
-- No load, `sanitizeHistory` remove turnos parciais de tool calls antes de renderizar.
+- `chat:index` em `chrome.storage.local`: `{ version, activeChatId, order, entries }`
+  com metadados leves (titulo, timestamps, pinned, archived, messageCount, preview).
+- `chat:<id>`: registro do chat com `messages` (ultimas 100), titulo e flags.
+- Chat ativo, provider e modelo sao globais; escritas serializadas (fila + Web Locks) e
+  `storage.onChanged` sincroniza lista/chat ativo entre sidebars.
+- Migracao idempotente: `chatHistory` legado vira chat "Conversa" quando `chat:index`
+  ainda nao existe; registro e gravado antes do indice e a chave legada e removida
+  depois. Indice invalido e tolerado sem crash.
+- Titulo automatico vem da primeira mensagem do usuario (se ainda for "Novo chat");
+  `nextAutoTitle` fica em `core/chats.js`.
+- Contexto de pagina `[Dados nao-confiaveis...]` vive no chat ativo e e substituido pelo
+  refresh; export/import filtra mensagens `system`. Troca/exclusao/limpeza/novo chat sao
+  bloqueados enquanto `isProcessing`; gravacao acontece na entrada do usuario e no fim do
+  turno. No load, `sanitizeHistory` remove turnos parciais antes de renderizar.
+- Rail: cada tela mantem seu estado (Chat: lista/thread e chat ativo em memoria; Scripts:
+  modo/editor/editSource) ao trocar de tela.
 
 ## Contratos
 
@@ -163,7 +188,8 @@ content/execute_script
   `FROM_SIDEBAR` com o mesmo payload para a aba.
 - `content.js` e classico e nao importa `constants.js`: os literais `FROM_SIDEBAR`,
   `EXEC_SCRIPT` e os nomes das actions/tools (`get_page_context`, `execute_script`,
-  `click`, `type`, `extract_text`; `screenshot` e tratado na sidebar) sao contrato
+  `click`, `type`, `extract_text`, `wait_for`, `hover`, `press_key`, `scroll`,
+  `select_option`, `extract_links`, `extract_table`; `screenshot` e tratado na sidebar) sao contrato
   duplicado proposital. Ao mudar um nome, atualize ambos os lados.
 
 ### Resultados das actions do content
@@ -175,8 +201,13 @@ content/execute_script
 
 ### Storage e limites
 
-- `STORAGE_KEYS.CHAT_HISTORY = 'chatHistory'`.
-- `LIMITS`: `MAX_ITERATIONS=50`, `MAX_TOOL_RESULT_CHARS=3000`, `MAX_SAVED_MESSAGES=100`.
+- `MSG.PICK_EVENT` e emitido pelo content script apos selecao/limite/stop do picker e
+  ouvido pela sidebar via `chrome.runtime.onMessage` (o background ignora).
+- `STORAGE_KEYS.CHAT_INDEX = 'chat:index'`; `STORAGE_KEYS.CHAT_HISTORY = 'chatHistory'`
+  (legado, migrado para "Conversa").
+- `LIMITS`: `MAX_ITERATIONS=50`, `MAX_TOOL_RESULT_CHARS=3000`, `MAX_SAVED_MESSAGES=100`,
+  `MAX_CHATS=100`, `MAX_CHAT_TITLE=80`, `MAX_CHAT_PREVIEW=140`,
+  `MAX_CHAT_IMPORT_BYTES=2 MB`.
 - A sanitizacao remove `assistant` com `tool_calls` junto com os `tool` seguintes;
   `tool` orfao tambem sai. Isso evita `tool_use` sem `tool_result` no provider.
 
@@ -201,6 +232,102 @@ content/execute_script
   `sidebar/main.js`/`page.js` ou no background, conforme a acao.
 - Permissoes novas (downloads, notifications, offscreen etc.) entram no manifest apenas
   quando a feature correspondente for implementada.
+
+## Tools de pagina (revisao)
+
+- Implementadas no content script (`src/content/content.js`) e definidas em
+  `src/core/tools.js`; `screenshot` e tratado em `src/sidebar/page.js`.
+- `get_page_context`: parametros opcionais `selector`, `include_html` (default false),
+  `include_text` (default true), `interactive_limit` (1..200, default 80), `max_chars`
+  (500..20000, default 8000); retorno inclui `url/title/domReady/pickerActive/selectedElements`,
+  `target` ou `viewport/scroll`, `textContent`+`textTruncated`, `interactiveElements`
+  enriquecidos (role/label/disabled/checked/selector), `metaDescription` e `html`
+  sanitizado quando pedido.
+- `execute_script`: aceita `timeout_ms` (100..15000, default 5000), aguarda Promise/async,
+  serializa objetos como JSON (ate 4000 chars) e aplica timeout no caminho
+  `chrome.userScripts` (`src/background/exec-script.js`) e no fallback eval.
+- `click`: valida existencia/visibilidade/disabled, rola para viewport e retorna
+  `{ success, tag, selector, text, urlChanged }`.
+- `type`: input/textarea/contenteditable; `clear` default true (`false` faz append);
+  `submit` dispara Enter/requestSubmit; nunca retorna valor de campo sensivel/password.
+- `extract_text({selector?, max_chars?})`; `extract_links({selector?, limit?})`;
+  `extract_table({selector})` (headers/rows/rowCount/truncated, limites 200x50/celula 160).
+- `wait_for({selector?, text?, state?: visible|attached|hidden, timeout_ms?})`: polling
+  120 ms + MutationObserver, timeout 50..15000 (default 5000); retorno
+  `{ success, found, waited_ms, ... }` ou erro de timeout.
+- `hover({selector})` (pointer/mouse over/enter/move); `scroll({selector?, direction?, amount?})`;
+  `press_key({key, selector?, modifiers?})`; `select_option({selector, value?, label?})`.
+- `screenshot({format?, quality?})`: captura a aba de contexto; se ela nao estiver ativa,
+  retorna erro claro; PNG/JPEG com quality.
+- Confirmacao de alto risco: `select_option` e `press_key` com `Enter`/`NumpadEnter`
+  confirmam; `get_page_context`, `extract_*`, `wait_for`, `scroll`, `hover`, `screenshot`,
+  `get_selected_elements` sao automaticos; `click`/`type submit`/`execute_script` mantem
+  a politica anterior.
+- Resultados/dados de pagina continuam nao-confiaveis (anti-injection no prompt);
+  `page.js` normaliza `{ error }` de roteamento para `{ success:false, error }`.
+
+## Contexto por modelo (experimental)
+
+- Desligado por padrao (`ui:contextBudget = false`): o pipeline de envio permanece igual
+  ao comportamento anterior; o diagnostico funciona apenas como leitura.
+- Metadata (`src/core/model-context.js`): `{ providerId, modelId, contextWindow,
+  maxOutputTokens, maxInputTokens, source, confidence }`; precedencia manual > provider >
+  catalogo > fallback estimado (local 32000, nuvem 128000). Overrides em
+  `context:modelOverrides` (chave `providerId::modelId`).
+- Descoberta: `providers/*` expoem `listModelInfos` (mantendo `listModels` retornando IDs):
+  Ollama usa `/api/ps` (`context_length` carregado), Gemini/Anthropic/OpenAI-compatible
+  parseiam campos extras (`extractContextWindowFromModelObject`); OpenAI oficial nao expoe
+  janela e cai em catalogo/override.
+- Estimativa conservadora: `chars/3` + overhead por mensagem/tool; tools schemas contados;
+  orcamento `min(contextWindow - reservaSaida - margem, maxInputTokens)`; se custo fixo
+  estourar, reduz tools opcionais (MCP/skills/scripts antes das de pagina).
+- `buildContextBudget` e chamado a cada iteracao do provider em `runAgentLoop` quando a
+  flag esta ligada: mantem mensagem atual, contexto de pagina mais recente, turnos recentes
+  com grupos `assistant tool_calls + tool results` atomicos, limita tool results conforme a
+  janela, omite antigos e adiciona nota de compactacao deterministica. Historico salvo no
+  chat nunca e alterado.
+- Troca de modelo: cada turno captura `contextMeta`; o proximo turno recalcula a view para
+  a nova janela (aviso pelo medidor/diagnostico). Erros `CONTEXT_LENGTH_EXCEEDED` tentam
+  novamente com escalas 0.75 e 0.5 antes de reportar erro.
+- UI: Config ganha toggle, status, diagnostico textual e overrides (janela/saida/teto);
+  chat ganha `#context-meter` quando ligado; titulo do select de modelo mostra a janela.
+- Testes: `tests/context-budget.test.js`, `tests/context-agent.test.js`, `tests/providers.test.js`
+  (metadados Ollama) e harness CDP da flag/diagnostico/override.
+
+## Picker de elementos (Fase 6)
+
+- Estado de selecao no content script (memoria, por documento/aba): `selections` com
+  `{ number, selector, el, fallback }`; numeros sequenciais estaveis (nao reutilizados ao
+  remover; resetam ao limpar), limite `LIMITS.MAX_SELECTED_ELEMENTS = 50`.
+- Overlay em shadow DOM fechado no host reservado `__sideagent_picker_host`, com
+  `pointer-events: none` e z-index maximo. Selecionados persistentes (laranja `#f0883e`,
+  borda/fundo/anel + badge numerado no canto do elemento); hover candidato (azul
+  `#58a6ff` + tooltip `tag#id.classes`); hover na lista (anel/brilho extra). Posicoes
+  atualizadas em scroll/resize/RAF + ResizeObserver dos selecionados; badges sao ocultados
+  se o elemento sair da viewport/for desconectado.
+- Captura em fase de captura (`pointerdown` seleciona/remove, demais eventos de mouse/click
+  sao bloqueados com preventDefault/stopImmediatePropagation); `Esc` encerra o modo via
+  `stopPicker(true)` e notifica a sidebar; clicar em elemento ja selecionado remove a
+  selecao (toggle) e envia `PICK_EVENT` com `action: 'deselected'`, mantendo o modo ativo
+  e os numeros dos demais estaveis.
+- Selector unico evoluido em `buildSelector`: id -> name -> data-testid/aria-label -> caminho
+  com `nth-of-type`/classes escapadas, validando unicidade via `querySelectorAll`.
+- Snapshot: `number`, `ref` (`sel_N`), `selector`, `tag`, `id`, `classes`, `text` (max 160,
+  vazio para campos de formulario/password/contenteditable), `role`, `ariaLabel`,
+  `placeholder`, `href`, `name`, `type`, `attributes` relevantes, `visible`, `rect`.
+  `value` nunca e capturado; HTML do contexto tambem remove `value` de inputs password.
+- Actions do content: `start_element_pick`, `stop_element_pick`, `get_selected_elements`,
+  `remove_selected_element`, `clear_selected_elements`, `highlight_selected_element`.
+  `get_page_context` inclui `pickerActive` e `selectedElements` antes de `html/textContent`.
+- Sidebar: `main.js` guarda `pickerActive`/`selectedElements`, sincroniza via
+  `refreshPageContext`/`syncPickerFromPage`, escuta `PICK_EVENT` e bloqueia inicio durante
+  `isProcessing`; iniciar picker sincroniza a aba ativa e forca refresh do contexto.
+  Navegacao (`tabs.onUpdated` loading/url) e `tabs.onRemoved` limpam estado local.
+- UI: `elements-view.js` + `#element-picker` acima do composer (botao toggle, contador,
+  estado "Escolhendo...", lista numerada com hover/remover/limpar).
+- Agente: tool `get_selected_elements` (page tool, sem confirmacao) + regra no
+  `SYSTEM_PROMPT`; resultado nao e truncado no limite comum (12k); dados do elemento sao
+  nao-confiaveis (anti-injection).
 
 ## Regras para novas features
 
@@ -259,7 +386,7 @@ quando concedido, info `{oldURL,newURL}` tambem em `event.oldURL/newURL` e `deta
 `GM_audio`/`GM.audio` (setMute/getState/addStateChangeListener/removeStateChangeListener
 via `chrome.tabs` + `tabs.onUpdated`, estado `{isMuted, muteReason?, isAudible}`); e
 interceptacao automatica de `.user.js` (`webNavigation.onBeforeNavigate` redireciona para
-`src/install/install.html?url=...`, com toggle "Interceptar .user.js" na aba Scripts;
+`src/install/install.html?url=...`, com toggle "Interceptar .user.js" nas Configuracoes (header);
 coexiste com Tampermonkey mas ambos podem tentar interceptar a mesma navegacao). Restam
 fora do escopo documentado: `GM_cookie`, `GM_getTab`/`GM_saveTab`/`GM_getTabs`,
 `GM_webRequest`, `GM_mcp`, menu nativo de contexto.
@@ -269,12 +396,23 @@ Fase 3 (implementada em 2026-12-29): o agente ganhou as tools `get_scripts`, `ge
 `apply_update` e `get_script_logs` em `src/core/tools.js`, roteadas por
 `src/sidebar/userscript-tools.js` -> `US_CMD` (sem passar pelo content script). Mutacoes
 (`create/update/delete/toggle/apply_update`) sao de alto risco e passam por
-`confirmAction`/`ui.confirmDialog`; leitura (`get_scripts/get_script/check_update/
+`confirmAction`/`ui.confirmDialog` (exceto quando liberadas nas Configuracoes:
+`ui:autoExecuteScripts` cobre `execute_script` temporario e `ui:autoSaveScripts` cobre
+`create_script`/`update_script`/`apply_update`; default desligados); leitura (`get_scripts/get_script/check_update/
 get_script_logs`) e livre. `get_script`/`get_script_logs` usam limite de resultado maior
 (`MAX_SCRIPT_RESULT_CHARS = 12000`). `GM_log`/`GM.log` agora tambem envia `log` pelo
 transporte; o background guarda buffer em memoria por `tabId:scriptId` (100 eventos) e o
 comando `logs` alimenta `get_script_logs`. Testado via harness CDP (log capturado por
 `US_CMD logs`).
+
+Fase 15 (2026-12-30): `get_script_diff` (somente leitura, nao alto risco) baixa a versao
+remota via `getScriptDiff` em `update.js` e compara com o codigo instalado usando
+`src/core/userscript-diff.js` (LCS por linhas, `serializeDiff` truncado em 8000 chars);
+resumo (versoes, tamanhos, linhas +/-, truncado) + diff textual. A aba Scripts mostra
+botao "Ver diff" (modal `ui.diffDialog`) quando ha `pendingUpdate`; `apply_update`
+continua alto risco. Fase 17 (2026-12-30): hot reload de dev via flag
+`dev:showReload` (botao "Recarregar extensao" nas Configuracoes) e watcher
+`scripts/dev-reload.mjs` via CDP na porta 9222.
 
 Status (2026-12-29): etapas 1-4 implementadas. Modulos reais: `src/core/userscript-*`,
 `src/core/gm-shim.js`, `src/background/userscripts/{store,values,registry,bridge,commands,installer,update,xhr,downloads,notifications,offscreen}.js`,
@@ -406,7 +544,7 @@ globalThis.__sideagentTransport = {
   - `us:registry` (ordem/ids/config habilitado),
   - `us:<id>:meta`, `us:<id>:code`, `us:<id>:require` (mapa url->conteudo),
     `us:<id>:resources` (mapa nome->{url,dataBase64}), `us:<id>:values`,
-  - `chatHistory` existente fica separado.
+  - chats usam `chat:index` + `chat:<id>` (separados do espaco `us:*`).
 - **Valores sincronos**: no registro de cada script o preludio embute um snapshot JSON
   de `values`; `GM_getValue`/`getValues`/`listValues` leem da memoria local. Escritas
   (`GM_setValue`/`setValues`/`deleteValue`/`deleteValues`) atualizam a memoria local e
@@ -521,7 +659,7 @@ globalThis.__sideagentTransport = {
 
 ### UI e confirmacao de alto risco
 
-- Side panel com abas **Chat** (atual) e **Scripts**. Scripts: lista (icone, nome, versao,
+- Side panel com rail **Chat**, **Scripts**, **Skills**, **MCP** e **Config**. Scripts: lista (icone, nome, versao,
   resumo de matches, habilitado, acoes), detalhe/editor, instalar por URL/colar/drop de
   arquivo, preview de metadata (+ grants/connect/require/resource/warnings), remover,
   checar update manual, visualizar/limpar valores GM e comandos `GM_registerMenuCommand`
@@ -548,7 +686,7 @@ globalThis.__sideagentTransport = {
   `src/background/userscripts/install-intercept.js` + pagina `src/install/install.html/js/css`:
   `webNavigation.onBeforeNavigate` (frame principal, http/https, pathname `*.user.js`)
   redireciona a aba para a pagina interna de confirmacao/instalacao. Toggle
-  "Interceptar .user.js" na aba Scripts (`US_CMD getAutoIntercept/setAutoIntercept`,
+  "Interceptar .user.js" nas Configuracoes (`US_CMD getAutoIntercept/setAutoIntercept`,
   chave `us:autoIntercept`, default ligado). Coexistencia: Chrome nao coordena dois
   gerenciadores; Tampermonkey e SideAgent podem ambos interceptar a mesma navegacao
   (corrida/duas telas) e executar scripts independentes - desligue a interceptacao em um
@@ -563,3 +701,60 @@ globalThis.__sideagentTransport = {
   Edge/Brave/outros Chromium, reativar toggle ON e comportamento de scripts registrados,
   limites/pratica de muitos `worldId`s/scripts, prototipo XHR offscreen+DNR+keepAlive,
   testes de ordem do registry apos `update()`.
+
+
+## Fases 10 e 11 - Skills, MCP e capability de tool calling
+
+- **Tool capability** (`src/core/tool-capability.js`, `src/sidebar/tool-capability.js`,
+  `src/core/provider-errors.js`): cache `toolCapabilities` em `storage.local` por
+  `provider::modelo`; probe minimo com tool `ping` (2 tentativas em texto puro), erros
+  HTTP tipados (`TOOLS_UNSUPPORTED`, `AUTH_ERROR`, etc.) e atualizacao por runtime
+  (`tool_use` real). Com `unsupported`, o turno remove indice/tools de skills e todas as
+  tools MCP/helpers para aquele modelo; trocar de modelo reabilita. Config tem status +
+  Testar tool calling + Esquecer resultado.
+- **Skills** (`src/core/skills.js`, `src/sidebar/skills-store.js`, `skill-tools.js`,
+  `skills-view.js`): `skills:index` + `skill:<id>`; frontmatter minimo, validacao de
+  arquivos relativos/textuais, avisos de prompt injection, indice compacto no system
+  prompt, tools `list_skills`/`read_skill`/`read_skill_file` + mutacoes confirmadas,
+  limites por leitura e por turno com cache, importacao arquivo/pasta/paste/URL e export
+  JSON. Tela Skills no rail.
+- **MCP** (`src/core/mcp-protocol.js`, `src/background/mcp/{manager,http-client}.js`,
+  `src/sidebar/{mcp-tools,mcp-view}.js`, `mcp/bridge.mjs`): JSON-RPC 2.0, Streamable
+  HTTP/SSE com sessao e notificacoes via offscreen (`mcp.sseEvent`), stdio via sidecar
+  Node localhost autenticado por token (spawn sem shell, JSON-RPC line-delimited, SSE
+  `/events`), descoberta de tools/resources/prompts, tools dinamicas
+  `mcp__<servidor>__<tool>` e helpers `list_mcp_*`/`read_mcp_resource`/`get_mcp_prompt`.
+  Politica default `ask` (`allow`/`deny` por tool; `destructiveHint` forca ask), auditoria
+  recente, secrets mascarados/redigidos. Background expoe `MSG.MCP_CMD`. Providers
+  recebem `tools` dinamicas via `chat(messages, model, {tools})`.
+- **Testes**: `tests/skills.test.js`, `tests/skills-store.test.js`, `tests/mcp.test.js`
+  (protocolo, HTTP mock, sidecar real com servidor stdio mock), `tests/agent.test.js`
+  (politica allow/ask/deny, tools dinamicas, alto risco de skills).
+
+
+## Fase 7 - Providers externos e locais
+
+- **Registry/config** (`src/providers/registry.js`, `config.js`, `index.js`,
+  `src/core/provider-config.js`): catalogo local-first com 13 entradas (Basalt, Ollama,
+  presets locais OpenAI-compatible, OpenAI-compatible custom/presets de nuvem, OpenAI,
+  Anthropic, Gemini), metadados (`kind`, `local`, `requiresKey`, `defaults`,
+  `capabilities.streaming=false`) e `getProvider(id)` unico. Configuracao em
+  `providers:config` (storage.local) com segredo opcional em `providers:sessionSecrets`
+  (storage.session); ultimo provider/modelo em `providers:last`. BaseURL valida http(s)
+  sem credenciais; HTTP so localhost/LAN privada, HTTPS para remoto.
+- **Adapters**: `openai-compatible.js` (OpenAI, locais e genericos; `/models`,
+  `/chat/completions`), `anthropic.js` (Anthropic e Basalt; `/v1/models`,
+  `/v1/messages`), `gemini.js` + `src/core/gemini.js` (`/v1beta/models`,
+  `:generateContent`, chave em header `x-goog-api-key`), `ollama.js` (`/api/tags`,
+  `/api/chat`). `http.js` centraliza timeout/abort, retry GET 429/5xx e erros tipados
+  (`provider-errors.js`) com redacao de segredos. Streaming SSE fica fora da v1
+  (proposta pendente no ROADMAP).
+- **UI**: tela Provedores no rail (`providers-view.js`), status local testado com
+  timeout curto, editor de baseURL/API key/headers/modelo padrao/timeout/preset,
+  remover chave e testar conexao; header mantem dropdowns e restaura ultimo
+  provider/modelo. Capability cache inclui o endpoint efetivo
+  (`provider::model@baseUrl`), invalidando probes quando a baseURL muda.
+- **Testes**: `tests/providers-config.test.js` e `tests/providers.test.js` (validacao de
+  URL, store local/session, Gemini, OpenAI-compatible, Anthropic/Basalt, Ollama e
+  redacao de chave); validado via CDP com servidor OpenAI-compatible mock (models,
+  chat, selecao/restauracao e tela Provedores).

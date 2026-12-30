@@ -3,7 +3,7 @@ import { decodeGmValue } from '../../core/gm-shim.js';
 import * as store from './store.js';
 import { reconcile, getRegistryStatus, isUserScriptsAvailable } from './registry.js';
 import { installScript, saveScriptSource, fetchSourceFromUrl } from './installer.js';
-import { checkForUpdate, applyUpdate, checkAllUpdates } from './update.js';
+import { checkForUpdate, applyUpdate, checkAllUpdates, getScriptDiff } from './update.js';
 import { listMenuCommands, invokeMenuCommand, getLogs } from './bridge.js';
 
 function decodedValues(rawValues) {
@@ -68,6 +68,10 @@ async function dispatch(msg) {
     }
     case 'applyUpdate': {
       const res = await applyUpdate(String(msg.id));
+      return { ok: true, ...res };
+    }
+    case 'getScriptDiff': {
+      const res = await getScriptDiff(String(msg.id));
       return { ok: true, ...res };
     }
     case 'getValues': {
