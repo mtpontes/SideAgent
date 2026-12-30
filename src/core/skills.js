@@ -12,6 +12,11 @@ function cleanValue(value) {
   return String(value ?? '').trim().replace(/^['"]|['"]$/g, '');
 }
 
+function parseBool(value) {
+  if (typeof value === 'boolean') return value;
+  return ['true', 'yes', '1', 'on'].includes(String(value ?? '').trim().toLowerCase());
+}
+
 export function parseSkillFrontmatter(source) {
   const text = String(source ?? '').replace(/\r\n?/g, '\n');
   if (!text.startsWith('---\n')) {
@@ -43,6 +48,7 @@ export function parseSkillFrontmatter(source) {
     author: cleanValue(data.author) || '',
     tags: parseList(data.tags),
     allowedTools: parseList(data['allowed-tools'] || data.allowed_tools || data.allowedTools),
+    quickAction: parseBool(data.quickaction || data.quick_action || data.quickAction),
   };
   return { meta, body, errors: [], warnings };
 }
@@ -105,6 +111,7 @@ export function validateSkillInput(input) {
   const author = cleanValue(input?.author);
   const tags = Array.isArray(input?.tags) ? input.tags.map(cleanValue).filter(Boolean) : parseList(input?.tags);
   const allowedTools = Array.isArray(input?.allowedTools) ? input.allowedTools.map(cleanValue).filter(Boolean) : parseList(input?.allowedTools);
+  const quickAction = parseBool(input?.quickAction);
   if (!name) errors.push('Nome da skill obrigatorio');
   if (name.length > 80) errors.push('Nome da skill deve ter no maximo 80 caracteres');
   if (!description) errors.push('Descricao da skill obrigatoria');
@@ -116,7 +123,7 @@ export function validateSkillInput(input) {
   return {
     errors,
     warnings: [...new Set(warnings)],
-    value: { name, description, version, author, tags, allowedTools, body, files: filesResult.files },
+    value: { name, description, version, author, tags, allowedTools, quickAction, body, files: filesResult.files },
   };
 }
 
@@ -137,6 +144,7 @@ export function formatSkillSource(meta, body) {
   if (meta.author) lines.push(`author: ${meta.author}`);
   if (meta.tags?.length) lines.push(`tags: [${meta.tags.join(', ')}]`);
   if (meta.allowedTools?.length) lines.push(`allowed-tools: [${meta.allowedTools.join(', ')}]`);
+  if (meta.quickAction) lines.push('quickAction: true');
   lines.push('---', String(body || '').replace(/^\n/, ''));
   return lines.join('\n');
 }
@@ -176,6 +184,7 @@ export function exportSkillPackage(skill) {
       author: skill.author || '',
       tags: skill.tags || [],
       allowedTools: skill.allowedTools || [],
+      quickAction: Boolean(skill.quickAction),
       body: skill.body || '',
       files: skill.files || {},
     },

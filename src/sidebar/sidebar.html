@@ -162,6 +162,7 @@
               <span id="typing-dots" class="typing-dots" aria-hidden="true" hidden><span></span><span></span><span></span></span>
               <span id="status-text" role="status" aria-live="polite"></span>
             </div>
+            <div id="quick-actions" class="quick-actions" hidden></div>
             <div class="composer">
               <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1" aria-label="Mensagem"></textarea>
               <button id="send-btn" class="btn-primary btn-send" title="Enviar" aria-label="Enviar">
@@ -256,6 +257,10 @@
             <span>Modo dev (mostra botao de recarregar extensao)</span>
             <input id="dev-mode" type="checkbox" class="switch-input" aria-label="Modo dev">
           </label>
+          <div class="settings-row settings-row-column">
+            <span>Quick actions</span>
+            <div id="quick-actions-config" class="quick-actions-config"></div>
+          </div>
           <div class="settings-row">
             <button id="dev-reload" class="btn-secondary btn-small" type="button" hidden>Recarregar extensao</button>
           </div>

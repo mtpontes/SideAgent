@@ -17,6 +17,8 @@ export const els = {
   autoExecuteScriptsInput: document.getElementById('auto-execute-scripts'),
   autoSaveScriptsInput: document.getElementById('auto-save-scripts'),
   safeModeInput: document.getElementById('safe-mode'),
+  quickActions: document.getElementById('quick-actions'),
+  quickActionsConfig: document.getElementById('quick-actions-config'),
   devModeInput: document.getElementById('dev-mode'),
   devReloadBtn: document.getElementById('dev-reload'),
   elementPickToggle: document.getElementById('element-pick-toggle'),

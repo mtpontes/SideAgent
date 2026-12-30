@@ -24,6 +24,7 @@ import { executeToolCall } from './tool-router.js';
 import { runAgentLoop } from './agent.js';
 import { initScriptsView, refreshScriptsView } from './scripts-view.js';
 import { initSkillsView, refreshSkillsView } from './skills-view.js';
+import { initQuickActions, renderQuickActionsConfig } from './quick-actions.js';
 import { initMcpView, refreshMcpView } from './mcp-view.js';
 import { initProvidersView, refreshProvidersView } from './providers-view.js';
 import * as chatsView from './chats-view.js';
@@ -1382,6 +1383,7 @@ initTheme(els.themeSelect).catch(() => {});
 initDropdowns();
 initScriptsView();
 initSkillsView();
+initQuickActions();
 initMcpView();
 initProvidersView({ onChange: () => handleProviderConfigChange() });
 
@@ -1425,7 +1427,10 @@ els.navProviders.addEventListener('click', () => {
   ui.switchScreen('providers');
   refreshProvidersView();
 });
-els.navConfig.addEventListener('click', () => ui.switchScreen('config'));
+els.navConfig.addEventListener('click', () => {
+  ui.switchScreen('config');
+  void renderQuickActionsConfig();
+});
 
 // --- Init ---
 
