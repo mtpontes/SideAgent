@@ -1,6 +1,7 @@
 // Quick actions da Fase 13.1: menu vertical acima do composer (preenchem o
 // input sem enviar) e gerenciamento em Config (checkbox + subir/descer).
 import { els } from './ui.js';
+import { icon } from './icons.js';
 import { listSkills } from './skills-store.js';
 import {
   BUILTIN_QUICK_ACTIONS,
@@ -60,6 +61,61 @@ function closeActionsMenu() {
   if (els.actionsMenuBtn) els.actionsMenuBtn.setAttribute('aria-expanded', 'false');
 }
 
+function closeQuickMenu(returnFocus = false) {
+  if (els.quickActionsMenu) els.quickActionsMenu.hidden = true;
+  if (els.quickActionsBtn) {
+    els.quickActionsBtn.setAttribute('aria-expanded', 'false');
+    if (returnFocus) els.quickActionsBtn.focus();
+  }
+}
+
+function applyQuickAction(action) {
+  if (!els.input || !action) return;
+  els.input.value = action.prompt;
+  els.input.style.height = 'auto';
+  els.input.style.height = Math.min(els.input.scrollHeight, 120) + 'px';
+  els.input.focus();
+}
+
+export async function renderQuickMenu() {
+  const menu = els.quickActionsMenu;
+  if (!menu) return;
+  await loadState();
+  const visible = resolveQuickActions(state, await listSkills().catch(() => []));
+  menu.innerHTML = '';
+  const picking = els.elementPickToggle?.getAttribute('aria-pressed') === 'true';
+  const pick = el('button', {
+    type: 'button',
+    class: 'actions-menu-item quick-menu-item',
+    role: 'menuitem',
+  });
+  pick.append(icon('target'), el('span', { text: picking ? 'Parar selecao' : 'Selecionar elementos' }));
+  pick.addEventListener('click', () => {
+    closeQuickMenu();
+    els.elementPickToggle?.click();
+  });
+  menu.appendChild(pick);
+  if (!visible.length) {
+    menu.appendChild(el('div', { class: 'quick-menu-empty', text: 'Nenhuma quick action visivel' }));
+    return;
+  }
+  for (const action of visible) {
+    const item = el('button', {
+      type: 'button',
+      class: 'actions-menu-item quick-menu-item',
+      role: 'menuitem',
+      title: action.prompt,
+    });
+    item.append(icon('sparkles'), el('span', { text: action.label }));
+    item.addEventListener('click', () => {
+      applyQuickAction(action);
+      closeQuickMenu();
+      closeActionsMenu();
+    });
+    menu.appendChild(item);
+  }
+}
+
 export async function renderQuickActions() {
   const root = els.actionsMenu;
   if (!root) return;
@@ -76,10 +132,7 @@ export async function renderQuickActions() {
   for (const action of visible) {
     const item = el('button', { type: 'button', class: 'actions-menu-item', role: 'menuitem', title: action.prompt }, action.label);
     item.addEventListener('click', () => {
-      els.input.value = action.prompt;
-      els.input.style.height = 'auto';
-      els.input.style.height = Math.min(els.input.scrollHeight, 120) + 'px';
-      els.input.focus();
+      applyQuickAction(action);
       closeActionsMenu();
     });
     root.appendChild(item);
@@ -133,13 +186,36 @@ export function initQuickActions() {
       const opening = menu.hidden;
       menu.hidden = !opening;
       els.actionsMenuBtn.setAttribute('aria-expanded', String(opening));
-      if (opening) void renderQuickActions();
+      if (opening) {
+        closeQuickMenu();
+        void renderQuickActions();
+      }
     });
     document.addEventListener('click', (e) => {
       if (els.actionsMenu && !els.actionsMenu.hidden && !els.actionsMenu.contains(e.target) && e.target !== els.actionsMenuBtn) closeActionsMenu();
+      if (els.quickActionsMenu && !els.quickActionsMenu.hidden && !els.quickActionsMenu.contains(e.target) && !els.quickActionsBtn?.contains(e.target)) closeQuickMenu();
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && els.actionsMenu && !els.actionsMenu.hidden) closeActionsMenu();
+      if (e.key !== 'Escape') return;
+      if (els.modalRoot && !els.modalRoot.classList.contains('hidden')) return;
+      if (els.quickActionsMenu && !els.quickActionsMenu.hidden) {
+        closeQuickMenu(true);
+        return;
+      }
+      if (els.actionsMenu && !els.actionsMenu.hidden) closeActionsMenu();
+    });
+  }
+  if (els.quickActionsBtn && els.quickActionsMenu) {
+    els.quickActionsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = els.quickActionsMenu;
+      const opening = menu.hidden;
+      menu.hidden = !opening;
+      els.quickActionsBtn.setAttribute('aria-expanded', String(opening));
+      if (opening) {
+        closeActionsMenu();
+        void renderQuickMenu();
+      }
     });
   }
   void renderQuickActions();

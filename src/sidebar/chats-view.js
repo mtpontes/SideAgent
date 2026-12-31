@@ -1,6 +1,6 @@
 ﻿// Tela de chats: lista/historico (busca, acoes, import/export) e cabecalho da conversa.
 // Estado da subview (lista vs thread) vive no DOM deste modulo e e preservado ao trocar de rail.
-import { els, confirmDialog } from './ui.js';
+import { els, confirmDialog, scrollChatToBottom } from './ui.js';
 import { icon } from './icons.js';
 import { LIMITS } from '../shared/constants.js';
 
@@ -99,6 +99,7 @@ function renderList() {
       class: `chat-card${active ? ' is-active' : ''}${chat.pinned ? ' is-pinned' : ''}${chat.archived ? ' is-archived' : ''}`,
       'data-id': chat.id,
     });
+    if (active) card.setAttribute('aria-current', 'true');
 
     if (editing) {
       const input = el('input', {
@@ -120,6 +121,7 @@ function renderList() {
       },
         el('div', { class: 'chat-card-top' },
           el('span', { class: 'chat-card-title', text: chat.title }),
+          active ? el('span', { class: 'badge', text: 'Aberto' }) : null,
           chat.pinned ? el('span', { class: 'badge', text: 'Fixado' }) : null,
           chat.archived ? el('span', { class: 'badge badge-muted', text: 'Arquivado' }) : null,
         ),
@@ -266,6 +268,8 @@ export function showThread() {
   els.chatThreadPanel.hidden = false;
   clearBanner();
   if (state.titleEditing) finishTitleEdit(false);
+  // Render feito com o painel oculto nao rola (scrollHeight=0); rola apos visivel.
+  scrollChatToBottom();
 }
 
 export function isShowingList() {

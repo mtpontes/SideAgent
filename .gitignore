@@ -5,6 +5,7 @@ Desktop.ini
 
 # Ferramentas locais
 .cxpak/
+.codegraph/
 
 # Artefatos de descoberta/pesquisa (regra global do usuario - nunca versionar)
 .artifacts/

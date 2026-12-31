@@ -2,6 +2,7 @@
 // loop de agente, storage e ponte com a pagina.
 import { PROVIDERS, getProvider, initProviders, refreshProviders, getLastProviderModel, saveLastProviderModel } from '../providers/index.js';
 import { parseUserscriptMeta } from '../core/userscript-meta.js';
+import { buildUserscriptDraft } from '../core/userscript-draft.js';
 import { parseChatImportText, DEFAULT_CHAT_TITLE } from '../core/chats.js';
 import {
   initializeChatStore,
@@ -66,6 +67,8 @@ let activeChatId = null;
 let activeChat = null;
 let chatOperationInFlight = 0;
 let currentTabId = null;
+let currentPageTitle = '';
+let currentPageUrl = '';
 let contextPinned = false; // Fase 14.1: aba de contexto fixada via switch_context
 let isProcessing = false;
 let cancelRequested = false;
@@ -85,6 +88,7 @@ let selectedElements = [];
 const toolCache = createToolCache();
 let probeInFlight = null;
 let probeInFlightKey = '';
+let activeScriptOffer = null;
 
 // --- Chats / historico ---
 
@@ -117,6 +121,7 @@ function addWelcomeIfEmpty() {
 }
 
 function setActiveChatState(chat) {
+  activeScriptOffer = null;
   activeChat = chat || null;
   activeChatId = chat?.id || null;
   conversationHistory = Array.isArray(chat?.messages) ? chat.messages : [];
@@ -126,12 +131,14 @@ function setActiveChatState(chat) {
 }
 
 function renderActiveChat() {
+  activeScriptOffer = null;
   ui.clearChat();
   for (const m of conversationHistory) {
     if (m.role === 'user') ui.addMessage('user', m.content);
     else if (m.role === 'assistant' && m.content) ui.addMessage('agent', m.content);
   }
   addWelcomeIfEmpty();
+  ui.scrollChatToBottom();
   refreshContextUi();
 }
 
@@ -507,6 +514,10 @@ function hostOf(url) {
 }
 
 function setPageIndicator(title, url) {
+  if (url) {
+    currentPageTitle = title || '';
+    currentPageUrl = url;
+  }
   const fallback = url ? (hostOf(url) || url) : '';
   const label = (contextPinned ? 'Aba de contexto: ' : '') + (title || fallback || 'Nenhuma pagina conectada');
   els.pageIndicator.textContent = label;
@@ -1238,6 +1249,58 @@ function formatConfirmMessage(tc, parsedArgs, mcpToolInfo = {}) {
   return `Executar ${name}?\n\n${JSON.stringify(parsedArgs, null, 2)}`;
 }
 
+// Oferta de script permanente apos execute_script bem-sucedido no turno.
+
+function showScriptOffer(draft) {
+  activeScriptOffer = draft;
+  ui.addScriptOffer({
+    name: draft.name,
+    match: draft.match,
+    onCreate: () => { void createScriptFromDraft(draft); },
+    onDismiss: () => {
+      if (activeScriptOffer === draft) activeScriptOffer = null;
+    },
+  });
+}
+
+function formatDraftConfirmMessage(draft) {
+  const lines = [
+    `Nome: ${draft.name}`,
+    `Versao: ${draft.version}`,
+    `Matches: ${draft.match}`,
+    'Run-at: document-idle',
+    'Grant: none',
+  ];
+  const preview = draft.source.length > 1200 ? `${draft.source.slice(0, 1200)}\n...` : draft.source;
+  lines.push('', 'Codigo:', preview);
+  return lines.join('\n');
+}
+
+async function createScriptFromDraft(draft) {
+  if (isProcessing) return;
+  try {
+    const ok = await ui.confirmDialog({
+      title: 'Criar script permanente',
+      message: formatDraftConfirmMessage(draft),
+      confirmText: 'Criar script',
+    });
+    if (!ok) return;
+    const res = await chrome.runtime.sendMessage({
+      type: MSG.US_CMD, action: 'install', source: draft.source, url: null,
+    });
+    if (!res || res.ok === false) {
+      ui.showToast(`Erro ao criar script: ${String(res?.error || 'falha').slice(0, 120)}`);
+      return;
+    }
+    activeScriptOffer = null;
+    ui.clearScriptOffer();
+    ui.showToast((res.updated ? 'Script atualizado: ' : 'Script criado: ') + (res.name || draft.name));
+    void refreshScriptsView();
+  } catch (e) {
+    ui.showToast(`Erro ao criar script: ${String(e?.message || e).slice(0, 120)}`);
+  }
+}
+
 async function processUserMessage(userText) {
   lastTurnStats = null;
   ui.resetActivity();
@@ -1284,6 +1347,9 @@ async function processUserMessage(userText) {
     const turnContextEnabled = contextEnabled;
     const turnContextMeta = turnContextEnabled ? resolveCurrentModelMeta(providerId, currentModel) : null;
 
+    let lastExecutedScript = null;
+    let scriptMutationDone = false;
+
     await runAgentLoop({
       provider,
       model: currentModel,
@@ -1292,15 +1358,29 @@ async function processUserMessage(userText) {
       systemPrompt: turn.systemPrompt,
       contextEnabled: turnContextEnabled,
       contextMeta: turnContextMeta,
-      executeTool: (tc) => executeToolCall(tc, {
-        tabId: currentTabId,
-        skillSession,
-        tabContext: {
-          getContextTabId: () => currentTabId,
-          onSwitchContext: switchContextTab,
-          onFollowActive: followActiveTab,
-        },
-      }),
+      executeTool: async (tc) => {
+        const res = await executeToolCall(tc, {
+          tabId: currentTabId,
+          skillSession,
+          tabContext: {
+            getContextTabId: () => currentTabId,
+            onSwitchContext: switchContextTab,
+            onFollowActive: followActiveTab,
+          },
+        });
+        const toolName = tc?.function?.name;
+        if (toolName === 'create_script' || toolName === 'update_script' || toolName === 'apply_update') {
+          if (res && res.success !== false && !res.error) scriptMutationDone = true;
+        } else if (toolName === 'execute_script' && res && res.success !== false && !res.error) {
+          try {
+            const rawArgs = tc?.function?.arguments;
+            const args = typeof rawArgs === 'string' ? JSON.parse(rawArgs) : rawArgs;
+            const code = String(args?.code ?? '').trim();
+            if (code) lastExecutedScript = { code, url: currentPageUrl, title: currentPageTitle };
+          } catch { /* arguments invalidos: ignora a oferta */ }
+        }
+        return res;
+      },
       toolCache,
       toolCacheTabId: () => currentTabId,
       isCancelled: () => cancelRequested,
@@ -1350,6 +1430,17 @@ async function processUserMessage(userText) {
     });
 
     await persistActiveChat(turnChatId, history);
+
+    if (!cancelRequested) {
+      if (scriptMutationDone) {
+        activeScriptOffer = null;
+        ui.clearScriptOffer();
+      } else {
+        const nextDraft = lastExecutedScript ? buildUserscriptDraft(lastExecutedScript) : null;
+        if (nextDraft) showScriptOffer(nextDraft);
+        else if (activeScriptOffer) showScriptOffer(activeScriptOffer);
+      }
+    }
   } catch (e) {
     ui.addMessage('error', `Erro: ${e.message}`);
     reportChatError(e);
@@ -1361,6 +1452,43 @@ async function processUserMessage(userText) {
     refreshContextUi();
     ui.setStatus('Pronto');
   }
+}
+
+// Regenerar a ultima resposta: corta a historia a partir do ultimo turno do
+// usuario (preservando mensagens system de contexto), re-renderiza o chat e
+// reenvia o mesmo texto ao modelo via processUserMessage.
+async function regenerateLastTurn() {
+  if (isProcessing) {
+    ui.setStatus('Aguarde a resposta atual terminar para regenerar');
+    setTimeout(() => ui.setStatus('Pronto'), 2500);
+    return;
+  }
+  if (!activeChatId) return;
+  let lastUserIdx = -1;
+  for (let i = conversationHistory.length - 1; i >= 0; i -= 1) {
+    const m = conversationHistory[i];
+    if (m.role === 'user' && typeof m.content === 'string' && m.content.trim()) { lastUserIdx = i; break; }
+  }
+  if (lastUserIdx < 0) {
+    ui.setStatus('Nada para regenerar');
+    setTimeout(() => ui.setStatus('Pronto'), 2000);
+    return;
+  }
+  const userText = conversationHistory[lastUserIdx].content;
+  const keptSystem = conversationHistory.slice(lastUserIdx).filter((m) => (
+    m.role === 'system' && typeof m.content === 'string' && m.content.startsWith(PAGE_CONTEXT_PREFIX)
+  ));
+  conversationHistory.splice(lastUserIdx, conversationHistory.length - lastUserIdx, ...keptSystem);
+  activeScriptOffer = null;
+  ui.clearChat();
+  for (const m of conversationHistory) {
+    if (m.role === 'user') ui.addMessage('user', m.content);
+    else if (m.role === 'assistant' && m.content) ui.addMessage('agent', m.content);
+  }
+  // processUserMessage nao adiciona bolha de UI; a bolha do usuario e unica
+  ui.addMessage('user', userText);
+  await persistActiveChat(activeChatId, conversationHistory);
+  await processUserMessage(userText);
 }
 
 // --- Event listeners ---
@@ -1560,5 +1688,7 @@ async function init() {
     ui.addMessage('error', `Erro ao inicializar: ${e.message}`);
   }
 }
+
+ui.setRegenerateHandler(() => { void regenerateLastTurn(); });
 
 init();

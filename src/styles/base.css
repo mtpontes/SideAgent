@@ -1,4 +1,4 @@
-/* Base: reset, tipografia, foco e preferencias de movimento. */
+/* Base: reset, tipografia, foco, scrollbar global e preferencias de movimento. */
 *,
 *::before,
 *::after {
@@ -34,8 +34,18 @@ button {
   display: none !important;
 }
 
+.hidden {
+  display: none !important;
+}
+
 a {
   color: var(--color-accent);
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.01em;
 }
 
 :focus-visible {
@@ -46,6 +56,26 @@ a {
 ::selection {
   background: var(--color-accent-soft);
   color: var(--color-text);
+}
+
+/* Scrollbar fina global (7px, thumb pill) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, .16) transparent;
+}
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, .16);
+  border-radius: var(--radius-pill);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, .28);
 }
 
 @media (prefers-reduced-motion: reduce) {
