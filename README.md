@@ -2,6 +2,13 @@
 
 Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipular elementos da pagina atual.
 
+Propositalmente, o SideAgent e um **Tampermonkey assistido por IA**: foi pensado para ser
+Tampermonkey-friendly, com gerenciador de userscripts integrado, compatibilidade com a
+sintaxe/metadata do Tampermonkey (`@match`, `@include`, `@exclude`, `@grant`, `@require`,
+`@resource`, `@run-at`, `@connect`, `GM_*` e `GM.*`) e interceptacao automatica da instalacao
+de scripts `.user.js`. O agente cria, edita e depura userscripts, e acoes temporarias feitas
+na pagina podem virar scripts permanentes.
+
 ## Features
 
 - **Provedores**: locais-first (Basalt, Ollama, LM Studio, vLLM, llama.cpp server, LocalAI, Jan, text-generation-webui, KoboldCpp), OpenAI-compatible custom/presets (OpenRouter, Groq, Together, DeepSeek, Mistral, xAI), OpenAI, Anthropic e Gemini
@@ -27,11 +34,14 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
 - **Contexto automatico**: atualiza o contexto da pagina ao trocar de aba/navegar e antes de
   enviar mensagens (ativavel/desativavel nas configuracoes); indicador de pagina e status
   de conexao ao vivo no header
-- **Gerenciador de userscripts**: aba Scripts na sidebar para instalar por URL/colar/drop,
-  editar, ativar/desativar, remover, ver valores GM/menus/updates; o agente tambem cria,
-  edita e depura userscripts (com confirmacao de alto risco e logs via `GM_log`);
-  interceptacao automatica de `.user.js` (pagina de instalacao propria, com toggle na tela
-  Config) e suporte a `GM_audio`/`window.onurlchange`
+- **Gerenciador de userscripts (Tampermonkey-friendly)**: aba Scripts na sidebar para
+  instalar por URL/colar/drop, editar, ativar/desativar, remover, ver valores GM/menus/updates;
+  compativel com sintaxe, metadata e APIs do Tampermonkey (`GM_getValue`/`GM_setValue`,
+  `GM_xmlhttpRequest`, `GM_download`, `GM_openInTab`, `GM_setClipboard`, `GM_addStyle`,
+  `GM_addElement`, `GM_registerMenuCommand`, `GM_notification`, `GM_getResourceText`/`URL`,
+  `GM_info`, `GM_log`, `GM_audio`/`GM.audio`, `window.onurlchange`, entre outras); o agente
+  tambem cria, edita e depura userscripts (com confirmacao de alto risco); interceptacao
+  automatica de `.user.js` (pagina de instalacao propria, com toggle na tela Config)
 - **Skills**: tela propria para criar/importar/editar/exportar skills (`SKILL.md` +
   arquivos de referencia); o agente recebe indice compacto no prompt e usa tools
   `list_skills`/`read_skill`/`read_skill_file` + mutacoes confirmadas; skills com
