@@ -1,5 +1,5 @@
-// Quick actions da Fase 13.1: chips acima do composer (preenchem o input sem
-// enviar) e gerenciamento em Config (checkbox + subir/descer).
+// Quick actions da Fase 13.1: menu vertical acima do composer (preenchem o
+// input sem enviar) e gerenciamento em Config (checkbox + subir/descer).
 import { els } from './ui.js';
 import { listSkills } from './skills-store.js';
 import {
@@ -55,22 +55,34 @@ async function allActions() {
   return all;
 }
 
+function closeActionsMenu() {
+  if (els.actionsMenu) els.actionsMenu.hidden = true;
+  if (els.actionsMenuBtn) els.actionsMenuBtn.setAttribute('aria-expanded', 'false');
+}
+
 export async function renderQuickActions() {
-  const root = els.quickActions;
+  const root = els.actionsMenu;
   if (!root) return;
   await loadState();
   const visible = resolveQuickActions(state, await listSkills().catch(() => []));
   root.innerHTML = '';
-  root.hidden = visible.length === 0;
+  const picking = els.elementPickToggle?.getAttribute('aria-pressed') === 'true';
+  const pick = el('button', { type: 'button', class: 'actions-menu-item', role: 'menuitem', text: picking ? 'Parar selecao' : 'Selecionar elementos' });
+  pick.addEventListener('click', () => {
+    closeActionsMenu();
+    els.elementPickToggle?.click();
+  });
+  root.appendChild(pick);
   for (const action of visible) {
-    const chip = el('button', { type: 'button', class: 'quick-action-chip', title: action.prompt }, action.label);
-    chip.addEventListener('click', () => {
+    const item = el('button', { type: 'button', class: 'actions-menu-item', role: 'menuitem', title: action.prompt }, action.label);
+    item.addEventListener('click', () => {
       els.input.value = action.prompt;
       els.input.style.height = 'auto';
       els.input.style.height = Math.min(els.input.scrollHeight, 120) + 'px';
       els.input.focus();
+      closeActionsMenu();
     });
-    root.appendChild(chip);
+    root.appendChild(item);
   }
 }
 
@@ -113,5 +125,22 @@ export async function renderQuickActionsConfig() {
 export function initQuickActions() {
   if (bound) return;
   bound = true;
+  if (els.actionsMenuBtn) {
+    els.actionsMenuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = els.actionsMenu;
+      if (!menu) return;
+      const opening = menu.hidden;
+      menu.hidden = !opening;
+      els.actionsMenuBtn.setAttribute('aria-expanded', String(opening));
+      if (opening) void renderQuickActions();
+    });
+    document.addEventListener('click', (e) => {
+      if (els.actionsMenu && !els.actionsMenu.hidden && !els.actionsMenu.contains(e.target) && e.target !== els.actionsMenuBtn) closeActionsMenu();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && els.actionsMenu && !els.actionsMenu.hidden) closeActionsMenu();
+    });
+  }
   void renderQuickActions();
 }

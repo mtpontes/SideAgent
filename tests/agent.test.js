@@ -650,7 +650,71 @@ test('atividade: onToolResult resume execucao e onThinking propaga pensamento', 
   assert.equal(results[0].name, 'click');
   assert.equal(results[0].summary, 'ok');
   assert.equal(results[0].success, true);
+  assert.equal(results[0].status, 'ok');
+  assert.deepEqual(results[0].args, { selector: '#a' });
   assert.ok(Number.isFinite(results[0].durationMs));
+});
+
+test('atividade: onIteration e status confirmed/blocked/cancelled', async () => {
+  const iterations = [];
+  const results = [];
+  // confirmacao aprovada -> confirmed, segunda iteracao sem tool calls encerra
+  let step = 0;
+  const provider2 = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return toolCallResponse('c1', 'click', '{"selector":"#a"}');
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  await runAgentLoop({
+    provider: provider2, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => ({ success: true }),
+    isCancelled: () => false,
+    confirmAction: async () => true,
+    hooks: { onIteration: (n) => iterations.push(n), onToolResult: (e) => results.push(e) },
+  });
+  assert.deepEqual(iterations, [1, 2]);
+  assert.equal(results[0].status, 'confirmed');
+
+  // deny via toolPolicy -> blocked
+  results.length = 0;
+  step = 0;
+  await runAgentLoop({
+    provider: provider2, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => ({ success: true }),
+    isCancelled: () => false,
+    toolPolicy: () => 'deny',
+    hooks: { onToolResult: (e) => results.push(e) },
+  });
+  assert.equal(results[0].status, 'blocked');
+
+  // confirmacao recusada -> cancelled, sem executar
+  results.length = 0;
+  step = 0;
+  let executed = 0;
+  await runAgentLoop({
+    provider: provider2, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => { executed++; return { success: true }; },
+    isCancelled: () => false,
+    confirmAction: async () => false,
+    hooks: { onToolResult: (e) => results.push(e) },
+  });
+  assert.equal(executed, 0);
+  assert.equal(results[0].status, 'cancelled');
+
+  // confirmacao aprovada mas execucao falha -> erro, nao confirmed
+  results.length = 0;
+  step = 0;
+  await runAgentLoop({
+    provider: provider2, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => ({ success: false, error: 'falhou' }),
+    isCancelled: () => false,
+    confirmAction: async () => true,
+    hooks: { onToolResult: (e) => results.push(e) },
+  });
+  assert.equal(results[0].status, 'erro');
 });
 
 test('permissoes: tools de mutacao de skill sao de alto risco', () => {

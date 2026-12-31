@@ -16,6 +16,16 @@ function limiterFor(key, rateLimit) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Fase 16.2: ultima cota vista por label (memoria apenas; sem header, nada de UI).
+const rateLimitInfo = new Map();
+export function getRateLimitInfo(label) {
+  const info = rateLimitInfo.get(label);
+  return info ? { ...info } : null;
+}
+export function clearRateLimitInfo(label) {
+  rateLimitInfo.delete(label);
+}
+
 export function joinUrl(baseUrl, path) {
   const base = String(baseUrl || '').replace(/\/+$/, '');
   const suffix = String(path || '');
@@ -63,9 +73,12 @@ export async function providerFetchJson({ url, method = 'GET', headers = {}, bod
       }
       throw new ProviderError('PROVIDER_OFFLINE', `${label} offline ou inacessivel (servidor nao respondeu; para Ollama verifique OLLAMA_ORIGINS=*)`, { body: msg });
     }
-    if (onRateLimit && res.headers) {
+    if (res.headers) {
       const parsed = parseRateLimitHeaders(res.headers);
-      if (parsed) { try { onRateLimit(parsed); } catch { /* ignore */ } }
+      if (parsed) {
+        rateLimitInfo.set(label, { remaining: parsed.remaining, reset: parsed.reset, at: Date.now() });
+        if (onRateLimit) { try { onRateLimit(parsed); } catch { /* ignore */ } }
+      }
     }
     const retryable = res.status === 429 || res.status === 503 || (method === 'GET' && [500, 502, 504].includes(res.status));
     if (attempt <= maxRetries && retryable) {

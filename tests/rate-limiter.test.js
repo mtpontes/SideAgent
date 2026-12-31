@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeRateLimit, createRateLimiter, parseRetryAfter, backoffDelay, parseRateLimitHeaders } from '../src/core/rate-limiter.js';
+import { normalizeRateLimit, createRateLimiter, parseRetryAfter, backoffDelay, parseRateLimitHeaders, formatRateLimitInfo } from '../src/core/rate-limiter.js';
 
 test('normalizeRateLimit: local desligado, nuvem 20/min por padrao', () => {
   assert.equal(normalizeRateLimit({}, { local: true }).enabled, false);
@@ -42,4 +42,29 @@ test('parseRateLimitHeaders: anthropic e openai-style', () => {
   const h = new Headers({ 'anthropic-ratelimit-requests-remaining': '42', 'anthropic-ratelimit-requests-reset': '5s' });
   assert.deepEqual(parseRateLimitHeaders(h), { remaining: '42', reset: '5s' });
   assert.equal(parseRateLimitHeaders(new Headers()), null);
+});
+
+test('formatRateLimitInfo: reset curto mantem label e title iguais', () => {
+  const r = formatRateLimitInfo({ remaining: '17', reset: '60' });
+  assert.deepEqual(r, { label: 'Cota: 17 (reset 60)', title: 'Cota: 17 (reset 60)' });
+});
+
+test('formatRateLimitInfo: reset longo trunca no label e title preserva completo', () => {
+  const reset = 'Wed, 30 Dec 2026 23:59:59 GMT';
+  const r = formatRateLimitInfo({ remaining: '3', reset });
+  assert.equal(r.label, 'Cota: 3 (reset Wed, 30 Dec 2026...)');
+  assert.equal(r.title, `Cota: 3 (reset ${reset})`);
+});
+
+test('formatRateLimitInfo: remaining 0 aparece como 0', () => {
+  const r = formatRateLimitInfo({ remaining: 0, reset: null });
+  assert.equal(r.label, 'Cota: 0');
+  assert.equal(r.title, 'Cota: 0');
+});
+
+test('formatRateLimitInfo: sem info/remaining devolve null; sem reset nao ha sufixo', () => {
+  assert.equal(formatRateLimitInfo(null), null);
+  assert.equal(formatRateLimitInfo({ remaining: null }), null);
+  assert.deepEqual(formatRateLimitInfo({ remaining: '5' }), { label: 'Cota: 5', title: 'Cota: 5' });
+  assert.deepEqual(formatRateLimitInfo({ remaining: '5', reset: '  ' }), { label: 'Cota: 5', title: 'Cota: 5' });
 });

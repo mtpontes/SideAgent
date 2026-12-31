@@ -5,6 +5,7 @@ import { listModels as openaiList, chat as openaiChat } from '../src/providers/o
 import { listModels as anthropicList, chat as anthropicChat } from '../src/providers/anthropic.js';
 import { listModels as geminiList, chat as geminiChat } from '../src/providers/gemini.js';
 import { listModels as ollamaList, chat as ollamaChat } from '../src/providers/ollama.js';
+import { providerFetchJson, getRateLimitInfo, clearRateLimitInfo } from '../src/providers/http.js';
 
 function withFetch(fake, fn) {
   const original = globalThis.fetch;
@@ -140,6 +141,28 @@ test('HTTP 429 no POST faz retry com rateLimit habilitado e respeita Retry-After
     assert.deepEqual(msg.usage, { input: 10, output: 2, total: 12 });
   });
   assert.equal(calls, 2);
+});
+
+test('16.2: headers de cota ficam em memoria por label, sem header nada aparece', async () => {
+  clearRateLimitInfo('TesteCota');
+  assert.equal(getRateLimitInfo('TesteCota'), null);
+  await withFetch(async () => new Response(JSON.stringify({ ok: true }), {
+    status: 200,
+    headers: { 'x-ratelimit-remaining-requests': '17', 'x-ratelimit-reset-requests': '60' },
+  }), async () => {
+    await providerFetchJson({ url: 'https://api.example.com/v1/models', label: 'TesteCota' });
+  });
+  const info = getRateLimitInfo('TesteCota');
+  assert.equal(info.remaining, '17');
+  assert.equal(info.reset, '60');
+  assert.ok(Number.isFinite(info.at));
+  // resposta sem header nao sobrescreve
+  await withFetch(async () => jsonRes({ ok: true }), async () => {
+    await providerFetchJson({ url: 'https://api.example.com/v1/models', label: 'TesteCota' });
+  });
+  assert.equal(getRateLimitInfo('TesteCota').remaining, '17');
+  clearRateLimitInfo('TesteCota');
+  assert.equal(getRateLimitInfo('TesteCota'), null);
 });
 
 test('Ollama adapter: /api/tags e /api/chat com tools/options', async () => {

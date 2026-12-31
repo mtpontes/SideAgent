@@ -73,3 +73,15 @@ export function parseRateLimitHeaders(headers) {
   if (!remaining && !reset) return null;
   return { remaining, reset };
 }
+
+// Label visivel do indicador de cota: trunca reset longo (ex.: data HTTP) para
+// manter o header compacto; title guarda o texto completo para tooltip.
+export function formatRateLimitInfo(info, { maxResetChars = 16 } = {}) {
+  if (!info || info.remaining == null) return null;
+  const remaining = String(info.remaining);
+  const reset = info.reset != null ? String(info.reset).trim() : '';
+  const full = `Cota: ${remaining}${reset ? ` (reset ${reset})` : ''}`;
+  const shortReset = reset.length > maxResetChars ? `${reset.slice(0, maxResetChars)}...` : reset;
+  const label = `Cota: ${remaining}${shortReset ? ` (reset ${shortReset})` : ''}`;
+  return { label, title: full };
+}

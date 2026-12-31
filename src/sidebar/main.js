@@ -40,7 +40,8 @@ import { MSG, PAGE_CONTEXT_PREFIX, LIMITS, STORAGE_KEYS } from '../shared/consta
 import { TOOLS, SYSTEM_PROMPT } from '../core/tools.js';
 import { validateScriptSafety } from '../core/script-validator.js';
 import { formatCost } from '../core/token-pricing.js';
-import { formatActivityEntry, truncateThinking } from '../core/activity.js';
+import { formatActivityEntry, formatContextRetry, formatIteration, formatProviderError, truncateThinking } from '../core/activity.js';
+import { formatRateLimitInfo } from '../core/rate-limiter.js';
 import { createToolCache } from '../core/tool-cache.js';
 import { buildSkillsIndex } from '../core/skills.js';
 import { getEnabledSkills, listSkills } from './skills-store.js';
@@ -850,7 +851,7 @@ function updateContextMeter(stats) {
   }
   if (!contextEnabled) {
     const t = lastTurnStats;
-    el.textContent = `Turno: ${formatTokenCount(t.input)} in / ${formatTokenCount(t.output)} out${t.estimated ? ' (entrada estimada)' : ''}${t.priced && formatCost(t.cost) ? ` ? ~${formatCost(t.cost)}` : ''}`;
+    el.textContent = `Turno: ${formatTokenCount(t.input)} in / ${formatTokenCount(t.output)} out${t.estimated ? ' (entrada estimada)' : ''}${t.priced && formatCost(t.cost) ? ` | ~${formatCost(t.cost)}` : ''}`;
     el.hidden = false;
     el.classList.remove('is-over', 'is-warning');
     return;
@@ -868,7 +869,7 @@ function updateContextMeter(stats) {
   }
   if (st.omittedMessages > 0) parts.push(`${st.omittedMessages} msgs fora`);
   if (st.source === 'fallback') parts.push('janela estimada');
-  el.textContent = parts.join(' ? ');
+  el.textContent = parts.join(' | ');
   el.hidden = false;
   el.classList.toggle('is-over', !st.fits);
   el.classList.toggle('is-warning', st.fits && pct >= 80);
@@ -882,17 +883,31 @@ function updateContextMeter(stats) {
   ].filter(Boolean).join('\n');
 }
 
+function updateRateLimitInfo() {
+  const el = els.rateLimitInfo;
+  if (!el) return;
+  if (!els.providerSelect?.value) { el.hidden = true; return; }
+  const provider = getProvider(els.providerSelect.value);
+  const info = typeof provider?.getRateLimitInfo === 'function' ? provider.getRateLimitInfo() : null;
+  const formatted = formatRateLimitInfo(info);
+  if (!formatted) { el.hidden = true; return; }
+  el.textContent = formatted.label;
+  el.title = formatted.title;
+  el.hidden = false;
+}
+
 function refreshContextUi(stats = null) {
+  updateRateLimitInfo();
   const meta = resolveCurrentModelMeta();
   const hasModel = Boolean(currentModel && els.modelSelect?.value);
   if (els.contextModelInfo) {
     els.contextModelInfo.textContent = hasModel
-      ? `${meta.providerId} / ${meta.modelId} ? janela ${formatTokenCount(meta.contextWindow)} (${contextSourceLabel(meta)}) ? saida ${formatTokenCount(meta.maxOutputTokens)} ? teto ${meta.maxInputTokens ? formatTokenCount(meta.maxInputTokens) : 'auto'}`
+      ? `${meta.providerId} / ${meta.modelId} | janela ${formatTokenCount(meta.contextWindow)} (${contextSourceLabel(meta)}) | saida ${formatTokenCount(meta.maxOutputTokens)} | teto ${meta.maxInputTokens ? formatTokenCount(meta.maxInputTokens) : 'auto'}`
       : 'Sem modelo selecionado';
   }
   if (els.contextStatus) {
     els.contextStatus.textContent = contextEnabled
-      ? `Contexto: gerenciamento ligado${hasModel ? ` ? janela ${formatTokenCount(meta.contextWindow)} (${contextSourceLabel(meta)})` : ''}`
+      ? `Contexto: gerenciamento ligado${hasModel ? ` | janela ${formatTokenCount(meta.contextWindow)} (${contextSourceLabel(meta)})` : ''}`
       : 'Contexto: gerenciamento desligado (envio atual inalterado; diagnostico disponivel)';
   }
   if (hasModel && els.modelSelect) {
@@ -925,26 +940,35 @@ function formatContextDiagnostic(stats, meta) {
   const lines = [
     `Gerenciamento: ${contextEnabled ? 'LIGADO (adaptando envios)' : 'DESLIGADO (somente diagnostico; envio atual inalterado)'}`,
     `Modelo: ${meta.providerId} / ${meta.modelId}`,
-    `Origem: ${meta.local ? 'local' : 'nuvem'} ? janela ${meta.contextWindow} tokens (${contextSourceLabel(meta)})`,
-    `Reserva saida: ${stats.reserveOutput} tokens (max solicitado ${stats.maxOutputTokens}) ? margem ${stats.marginTokens} tokens`,
-    `Orcamento de entrada: ${stats.inputBudget} tokens${stats.maxInputTokens ? ` (teto manual ${stats.maxInputTokens})` : ''} ? escala ${stats.budgetScale}`,
+    `Origem: ${meta.local ? 'local' : 'nuvem'} | janela ${meta.contextWindow} tokens (${contextSourceLabel(meta)})`,
+    `Reserva saida: ${stats.reserveOutput} tokens (max solicitado ${stats.maxOutputTokens}) | margem ${stats.marginTokens} tokens`,
+    `Orcamento de entrada: ${stats.inputBudget} tokens${stats.maxInputTokens ? ` (teto manual ${stats.maxInputTokens})` : ''} | escala ${stats.budgetScale}`,
     `Fixo: system ${stats.systemTokens} + tools ${stats.toolsTokens} = ${stats.fixedTokens} tokens`,
-    `Tools: ${stats.toolsUsed}/${stats.toolsTotal} incluidas${stats.toolsPruned.length ? ` ? reduzidas: ${stats.toolsPruned.join(', ')}` : ''}`,
+    `Tools: ${stats.toolsUsed}/${stats.toolsTotal} incluidas${stats.toolsPruned.length ? ` | reduzidas: ${stats.toolsPruned.join(', ')}` : ''}`,
     `Contexto de pagina: ${stats.pageContextTokens} tokens`,
-    `Historico enviado: ${stats.includedMessages}/${stats.totalMessages} mensagens ? ${stats.historyTokens} tokens`,
-    `Mensagens antigas fora: ${stats.omittedMessages}${stats.compactionApplied ? ' ? nota de compactacao aplicada' : ''}`,
+    `Historico enviado: ${stats.includedMessages}/${stats.totalMessages} mensagens | ${stats.historyTokens} tokens`,
+    `Mensagens antigas fora: ${stats.omittedMessages}${stats.compactionApplied ? ' | nota de compactacao aplicada' : ''}`,
     `Resultado das tools limitado a ${stats.toolResultCap} chars nesta janela`,
-    `Estimativa de entrada: ${stats.estimatedInputTokens} / ${stats.inputBudget} tokens (${Math.round(stats.utilization * 100)}%) ? cabe: ${stats.fits ? 'sim' : 'NAO'}`,
+    `Estimativa de entrada: ${stats.estimatedInputTokens} / ${stats.inputBudget} tokens (${Math.round(stats.utilization * 100)}%) | cabe: ${stats.fits ? 'sim' : 'NAO'}`,
   ];
   return lines.join('\n');
 }
 
-async function renderContextDiagnostic() {
+function setDiagnosticVisible(visible) {
+  if (els.contextDiagnosticOutput) els.contextDiagnosticOutput.hidden = !visible;
+  if (els.contextDiagnosticBtn) els.contextDiagnosticBtn.setAttribute('aria-expanded', String(Boolean(visible)));
+}
+
+async function renderContextDiagnostic(force = false) {
   const out = els.contextDiagnosticOutput;
   if (!out) return;
+  if (!force && !out.hidden) {
+    setDiagnosticVisible(false);
+    return;
+  }
   if (!currentModel) {
     out.textContent = 'Nenhum modelo selecionado.';
-    out.hidden = false;
+    setDiagnosticVisible(true);
     return;
   }
   try {
@@ -957,14 +981,14 @@ async function renderContextDiagnostic() {
       history: conversationHistory,
     });
     out.textContent = formatContextDiagnostic(built.stats, meta);
-    out.hidden = false;
+    setDiagnosticVisible(true);
     if (contextEnabled) {
       lastContextStats = built.stats;
       refreshContextUi(built.stats);
     }
   } catch (e) {
     out.textContent = `Erro ao gerar diagnostico: ${String(e?.message || e)}`;
-    out.hidden = false;
+    setDiagnosticVisible(true);
   }
 }
 
@@ -983,7 +1007,7 @@ async function initSettings() {
       syncContextOverrideFields();
       ui.setStatus(contextEnabled ? 'Gerenciamento de contexto ativado' : 'Gerenciamento de contexto desativado');
       setTimeout(() => ui.setStatus('Pronto'), 1800);
-      if (els.contextDiagnosticOutput && !els.contextDiagnosticOutput.hidden) void renderContextDiagnostic();
+      if (els.contextDiagnosticOutput && !els.contextDiagnosticOutput.hidden) void renderContextDiagnostic(true);
     });
   }
   els.contextDiagnosticBtn?.addEventListener('click', () => { void renderContextDiagnostic(); });
@@ -1209,7 +1233,7 @@ function formatConfirmMessage(tc, parsedArgs, mcpToolInfo = {}) {
     return `Pressionar ${parsedArgs.key}${where}?`;
   }
   if (name === 'undo_last_action') {
-    return 'Desfazer a ultima acao do agente nesta aba (type/select_option/execute_script)? Click nao e reversivel.';
+    return 'Desfazer a ultima acao do agente nesta aba (type/select_option/execute_script com target)? Click e execute_script sem target nao sao reversiveis.';
   }
   return `Executar ${name}?\n\n${JSON.stringify(parsedArgs, null, 2)}`;
 }
@@ -1305,6 +1329,7 @@ async function processUserMessage(userText) {
         },
         onContextRetry: ({ scale }) => {
           ui.setStatus(`Contexto excedido pelo modelo; reduzindo orcamento (${Math.round(scale * 100)}%)`);
+          ui.addActivityEntry(formatContextRetry({ scale }));
         },
         onTurnStats: (stats) => {
           lastTurnStats = stats;
@@ -1312,8 +1337,10 @@ async function processUserMessage(userText) {
         },
         onThinking: (text) => ui.addActivityEntry(`Pensamento: ${truncateThinking(text)}`),
         onToolResult: (entry) => ui.addActivityEntry(formatActivityEntry(entry)),
+        onIteration: (n) => ui.addActivityEntry(formatIteration(n)),
         onToolCalls: () => { markRuntimeToolUse(providerId, currentModel, endpoint).then(() => syncCapabilityStatus()).catch(() => {}); },
         onProviderError: (e) => {
+          ui.addActivityEntry(formatProviderError(e));
           if (e?.code === 'TOOLS_UNSUPPORTED') {
             markRuntimeToolsUnsupported(providerId, currentModel, endpoint, providerErrorMessage(e))
               .then(() => syncCapabilityStatus()).catch(() => {});
@@ -1362,7 +1389,7 @@ els.modelSelect.addEventListener('change', async () => {
   lastTurnStats = null;
   syncContextOverrideFields();
   refreshContextUi();
-  if (els.contextDiagnosticOutput && !els.contextDiagnosticOutput.hidden) void renderContextDiagnostic();
+  if (els.contextDiagnosticOutput && !els.contextDiagnosticOutput.hidden) void renderContextDiagnostic(true);
   await syncCapabilityStatus();
   ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus()).catch(() => {});
   ui.setStatus(`Modelo: ${currentModel}`);

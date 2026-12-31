@@ -13,9 +13,36 @@ export function summarizeToolResult(name, result) {
   return 'ok';
 }
 
-export function formatActivityEntry({ name, summary, durationMs } = {}) {
-  const base = `${name || 'tool'}: ${summary || 'ok'}`;
+export function summarizeArgs(args, max = 80) {
+  if (args == null || typeof args !== 'object' || Array.isArray(args)) return '';
+  const parts = [];
+  for (const [key, value] of Object.entries(args)) {
+    if (value == null || value === '') continue;
+    const text = typeof value === 'string' ? value : JSON.stringify(value);
+    if (text) parts.push(`${key}: ${text}`);
+  }
+  const joined = parts.join(', ');
+  return joined.length > max ? `${joined.slice(0, max)}...` : joined;
+}
+
+export function formatActivityEntry({ name, summary, durationMs, args, status } = {}) {
+  let base = `${name || 'tool'}: ${summary || 'ok'}`;
+  if (status && status !== 'ok') base += ` [${status}]`;
+  const argText = summarizeArgs(args);
+  if (argText) base += ` (${argText})`;
   return Number.isFinite(durationMs) ? `${base} (${Math.max(0, Math.round(durationMs))}ms)` : base;
+}
+
+export function formatIteration(n) {
+  return `Iteracao ${n}`;
+}
+
+export function formatContextRetry({ scale } = {}) {
+  return `Contexto excedido; reduzindo orcamento (${Math.round((Number(scale) || 1) * 100)}%)`;
+}
+
+export function formatProviderError(e) {
+  return `Erro do provider: ${String(e?.message || e || 'desconhecido').slice(0, 120)}`;
 }
 
 export function truncateThinking(text, max = 500) {

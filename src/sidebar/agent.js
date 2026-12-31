@@ -93,12 +93,14 @@ export async function runAgentLoop({
     onTurnStats = () => {},
     onThinking = () => {},
     onToolResult = () => {},
+    onIteration = () => {},
   } = hooks;
 
   const cacheTabId = () => (typeof toolCacheTabId === 'function' ? toolCacheTabId() : toolCacheTabId);
   const contextRetryScales = [1, 0.75, 0.5];
   let contextRetryIndex = 0;
   let iteration = 0;
+  let lastIterationEmitted = 0;
   // Fase 13.2: tokens/custo acumulados do turno (usage do provider; sem usage,
   // entrada estimada pelo orcamento de contexto quando ligado).
   const turnStats = { input: 0, output: 0, total: 0, calls: 0, priced: true, estimated: false, cost: 0 };
@@ -121,6 +123,11 @@ export async function runAgentLoop({
     }
     iteration++;
     onStatus(`Pensando... (iteracao ${iteration})`);
+    // retry de contexto reusa o mesmo numero: nao duplicar a entrada no card
+    if (iteration !== lastIterationEmitted) {
+      lastIterationEmitted = iteration;
+      try { onIteration(iteration); } catch { /* ignore */ }
+    }
 
     try {
       const baseSystemPrompt = systemPrompt || SYSTEM_PROMPT;
@@ -199,11 +206,14 @@ export async function runAgentLoop({
               tool_call_id: tc.id,
               content: JSON.stringify({ success: false, error: 'Acao bloqueada pela politica de ferramentas' }),
             });
+            try { onToolResult({ name, args: parsedArgs, summary: 'bloqueado pela politica', success: false, status: 'blocked', durationMs: 0 }); } catch { /* ignore */ }
             continue;
           }
+          let confirmed = false;
           if (decision === 'ask' && confirmAction) {
             const approved = await confirmAction(tc, parsedArgs);
             if (!approved) {
+              try { onToolResult({ name, args: parsedArgs, summary: 'cancelado pelo usuario', success: false, status: 'cancelled', durationMs: 0 }); } catch { /* ignore */ }
               // fecha os tool_calls pendentes com erro para manter o historico valido
               for (let j = i; j < msg.tool_calls.length; j++) {
                 history.push({
@@ -216,6 +226,7 @@ export async function runAgentLoop({
               cancelledByUser = true;
               break;
             }
+            confirmed = true;
           }
 
           let result;
@@ -238,11 +249,13 @@ export async function runAgentLoop({
           if (toolCache && MUTATING_TOOLS.has(name)) toolCache.invalidateTab(cacheTabId());
           // Fase 13.3: trilha de atividade (resumo apenas, sem payload bruto)
           try {
+            const ok = !(result?.success === false || result?.error);
             onToolResult({
               name,
               args: parsedArgs,
               summary: summarizeToolResult(name, result),
-              success: !(result?.success === false || result?.error),
+              success: ok,
+              status: ok ? (confirmed ? 'confirmed' : 'ok') : 'erro',
               durationMs: Date.now() - startedAt,
             });
           } catch { /* ignore */ }
@@ -281,7 +294,6 @@ export async function runAgentLoop({
       onAssistant(msg.content || '');
       break;
     } catch (e) {
-      try { onProviderError(e); } catch { /* ignore */ }
       if (contextEnabled && contextMeta && e?.code === 'CONTEXT_LENGTH_EXCEEDED' && contextRetryIndex < contextRetryScales.length - 1) {
         contextRetryIndex++;
         const nextScale = contextRetryScales[contextRetryIndex];
@@ -290,6 +302,7 @@ export async function runAgentLoop({
         iteration = Math.max(0, iteration - 1);
         continue;
       }
+      try { onProviderError(e); } catch { /* ignore */ }
       if (e?.code === 'TOOLS_UNSUPPORTED') {
         onError(providerErrorMessage(e));
       } else if (e.message?.includes('fetch') || e.message?.includes('Failed')) {

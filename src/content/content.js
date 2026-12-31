@@ -650,9 +650,10 @@
 
   // Fase 14.3: registro de desfazer em memoria (por documento/aba), teto 20.
   // ponytail: array simples; type/select_option guardam estado anterior,
-  // execute_script guarda snapshot limitado do body; click e nao reversivel.
+  // execute_script com target guarda snapshot do elemento; sem target e nao
+  // reversivel; click e nao reversivel.
   const UNDO_LIMIT = 20;
-  const UNDO_SNAPSHOT_LIMIT = 20000;
+  const UNDO_SNAPSHOT_LIMIT = 200000;
   const undoStack = [];
   function recordUndo(entry) {
     undoStack.push(entry);
@@ -706,15 +707,19 @@
     },
 
     // Executa JavaScript arbitrario na pagina (aguarda Promise, serializa resultado).
-    async execute_script({ code, timeout_ms }) {
+    async execute_script({ code, timeout_ms, target }) {
       const timeoutMs = clampNumber(timeout_ms, 100, 15000, 5000);
-      // Fase 14.3: snapshot do body antes da execucao (desfazer best-effort).
-      // Snapshot incompleto nao e restauravel (restaurar HTML truncado quebraria a pagina).
-      const fullSnapshot = document.body ? String(document.body.innerHTML) : null;
+      // Fase 14.3: com target, snapshot do elemento antes da execucao (desfazer
+      // best-effort). Snapshot truncado nao e restauravel; sem target, nao reversivel.
+      // ponytail: se o script mudar o atributo que compoe o target (ex.: id), o
+      // undo pode nao reencontrar o elemento; restaurar outerHTML recria os nos
+      // e perde listeners da pagina.
+      const targetEl = target ? querySelectorSafe(target) : null;
+      const fullSnapshot = targetEl ? String(targetEl.outerHTML) : null;
       const snapshot = fullSnapshot != null && fullSnapshot.length <= UNDO_SNAPSHOT_LIMIT ? fullSnapshot : null;
       const recordSnapshot = () => {
-        if (fullSnapshot == null) return;
-        recordUndo({ type: 'snapshot', html: snapshot, truncated: snapshot == null });
+        if (!target) { recordUndo({ type: 'script', reversible: false }); return; }
+        recordUndo({ type: 'element', selector: target, html: snapshot, truncated: fullSnapshot != null && snapshot == null });
       };
       let reason = null;
       try {
@@ -749,13 +754,17 @@
         }
         return { success: true, undone: entry.type, selector: entry.selector };
       }
-      if (entry.type === 'snapshot') {
-        if (entry.truncated || entry.html == null) {
-          return { success: false, error: 'Snapshot do body excedeu o limite; nao e possivel restaurar com seguranca', undone: 'snapshot' };
+      if (entry.type === 'element') {
+        if (entry.truncated) {
+          return { success: false, error: 'Snapshot do elemento excedeu o limite (200k); nao e possivel restaurar com seguranca', undone: 'element', selector: entry.selector };
         }
-        if (!document.body) return { success: false, error: 'Sem body para restaurar' };
-        document.body.innerHTML = entry.html;
-        return { success: true, undone: 'snapshot' };
+        if (entry.html == null) {
+          return { success: false, error: `Alvo nao encontrado na execucao; nao e possivel desfazer: ${entry.selector}`, undone: 'element', selector: entry.selector };
+        }
+        const el = querySelectorSafe(entry.selector);
+        if (!el) return { success: false, error: `Alvo nao encontrado para desfazer: ${entry.selector}`, undone: 'element', selector: entry.selector };
+        el.outerHTML = entry.html;
+        return { success: true, undone: 'element', selector: entry.selector };
       }
       return { success: false, error: `Acao ${entry.type} nao e reversivel`, undone: entry.type };
     },

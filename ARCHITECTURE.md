@@ -421,9 +421,19 @@ Fase 14.2 (2026-12-30): cache em memoria de tool results (`src/core/tool-cache.j
 chave tabId + assinatura canonica dos args, TTL 15s, `cached: true` no hit, erros nao
 cacheados) integrado ao `runAgentLoop`; invalidacao por mutacoes e `tabs.onUpdated`/
 `onRemoved`. Fase 13.1 (2026-12-30): quick actions (`src/core/quick-actions.js` +
-`src/sidebar/quick-actions.js`) — chips preenchem o input sem enviar; estado
-`ui:quickActions` (ordem/ocultas) gerenciado em Config; skills com `quickAction: true`
-no frontmatter viram chips.
+`src/sidebar/quick-actions.js`) — botao de acoes no composer abre menu vertical acima
+dele ("Selecionar elementos"/picker + quick actions); itens preenchem o input sem
+enviar; estado `ui:quickActions` (ordem/ocultas) gerenciado em Config; skills com
+`quickAction: true` no frontmatter viram itens do menu. Ajustes pos-revisao
+(2026-12-30): Config agrupada em `<details>` recolhiveis com toggle de diagnostico;
+trilha de atividade (Fase 13.3) com hooks `onIteration`/`onToolResult` no
+`runAgentLoop` (status ok/blocked/cancelled) e helpers de formatacao em
+`src/core/activity.js`; Fase 14.3 com `execute_script` aceitando `target` (seletor
+CSS, snapshot `outerHTML` ate 200k) e `undo_last_action` por elemento; Fase 16.2 com
+cota em memoria por label (`getRateLimitInfo`/`clearRateLimitInfo` em
+`src/providers/http.js`) exposta em `provider.getRateLimitInfo()` e indicador
+compacto `#rate-limit-info` (`formatRateLimitInfo` em `src/core/rate-limiter.js`
+trunca reset longo no label e guarda o texto completo no `title`).
 
 Status (2026-12-29): etapas 1-4 implementadas. Modulos reais: `src/core/userscript-*`,
 `src/core/gm-shim.js`, `src/background/userscripts/{store,values,registry,bridge,commands,installer,update,xhr,downloads,notifications,offscreen}.js`,
