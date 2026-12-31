@@ -1052,11 +1052,12 @@ label.settings-row {
 /* Bolinha de quick actions acima do composer */
 .quick-actions-row {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-3);
   flex-shrink: 0;
   padding-right: 7px;
+  padding-bottom: 5px;
 }
 .quick-actions-wrap {
   position: relative;
@@ -1064,7 +1065,7 @@ label.settings-row {
   margin-left: auto;
 }
 .quick-actions-row .context-meter {
-  align-self: center;
+  align-self: flex-end;
   min-width: 0;
   max-width: calc(100% - 40px);
 }

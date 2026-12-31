@@ -172,8 +172,10 @@ Contraste conferido (texto/fundo, texto/surface, texto/raised >= 4.5:1; accent/o
 - Contexto por modelo: `.context-meter` pill 11px (`.is-warning`/`.is-over`),
   `.context-panel` (raio 12), `.context-override-grid`, `.context-diagnostic` em
   `src/sidebar/sidebar.css`. O `.context-meter` fica dentro de `.quick-actions-row`
-  a esquerda da bolinha (mesma linha, centralizados; `max-width: calc(100% - 40px)`;
-  com medidor oculto a bolinha segue a direita via `margin-left: auto`).
+  a esquerda da bolinha (mesma linha, bordas inferiores alinhadas via
+  `align-items: flex-end` + `padding-bottom: 5px` para que bolinha e medidor fiquem
+  a mesma distancia do composer; `max-width: calc(100% - 40px)`; com medidor oculto
+  a bolinha segue a direita via `margin-left: auto`).
 - Picker de elementos: `.element-picker`, `.element-picker-bar`, `.element-pick-toggle`
   (`.is-active` em warning), `.element-pick-state`, `.element-list`, `.element-row`
   (hover surface-hover), `.element-row-number` (badge com `--color-pick`/
