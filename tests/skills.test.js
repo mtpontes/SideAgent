@@ -28,6 +28,15 @@ test('parseSkillSource valida frontmatter e corpo', () => {
   assert.match(parsed.value.body, /Leia o contexto/);
 });
 
+test('frontmatter quickAction: parse, format e export', () => {
+  const src = '---\nname: x\ndescription: y\nquickAction: true\n---\ncorpo';
+  const parsed = parseSkillSource(src);
+  assert.equal(parsed.value.quickAction, true);
+  assert.match(formatSkillSource(parsed.value), /quickAction: true/);
+  assert.equal(JSON.parse(exportSkillPackage(parsed.value)).skill.quickAction, true);
+  assert.equal(parseSkillSource('---\nname: x\ndescription: y\n---\ncorpo').value.quickAction, false);
+});
+
 test('parseSkillSource rejeita metadata ausente e arquivos invalidos', () => {
   const parsed = parseSkillSource('---\nname: x\n---\ncorpo', { files: { '../fora.md': 'x' } });
   assert.equal(parsed.errors.some((e) => /Descricao/.test(e)), true);

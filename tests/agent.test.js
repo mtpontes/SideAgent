@@ -121,6 +121,77 @@ test('trunca tool result maior que MAX_TOOL_RESULT_CHARS', async () => {
   assert.equal(toolMsg.content.endsWith(suffix), true);
 });
 
+test('modo seguro: execute_script sensivel pede confirmacao mesmo com auto-execute', () => {
+  const tc = { function: { name: 'execute_script', arguments: JSON.stringify({ code: "fetch('https://x')" }) } };
+  assert.equal(isHighRiskToolCall(tc, { allowAutoExecute: true, safeMode: true }), true);
+  assert.equal(isHighRiskToolCall(tc, { allowAutoExecute: true, safeMode: false }), false);
+  assert.equal(isHighRiskToolCall(tc, { allowAutoExecute: true }), false);
+});
+
+test('modo seguro: execute_script limpo respeita auto-execute', () => {
+  const tc = { function: { name: 'execute_script', arguments: JSON.stringify({ code: "document.querySelector('h1').textContent" }) } };
+  assert.equal(isHighRiskToolCall(tc, { allowAutoExecute: true, safeMode: true }), false);
+  assert.equal(isHighRiskToolCall(tc, { allowAutoExecute: false, safeMode: true }), true);
+});
+
+test('cache de tool results: chamada identica reutiliza, mutacao invalida', async () => {
+  const { createToolCache } = await import('../src/core/tool-cache.js');
+  const toolCache = createToolCache();
+  let step = 0;
+  let executed = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return toolCallResponse('c1', 'extract_text', '{"selector":"h1"}');
+      if (step === 2) return toolCallResponse('c2', 'click', '{"selector":"#b"}');
+      if (step === 3) return toolCallResponse('c3', 'extract_text', '{"selector":"h1"}');
+      if (step === 4) return toolCallResponse('c4', 'wait_for', '{"ms":10}');
+      if (step === 5) return toolCallResponse('c5', 'extract_text', '{"selector":"h1"}');
+      if (step === 6) return toolCallResponse('c6', 'extract_text', '{"selector":"h2"}');
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  const history = [{ role: 'user', content: 'x' }];
+  await runAgentLoop({
+    provider, model: 'm', history,
+    executeTool: async (tc) => { executed++; return { success: true, name: tc.function.name, n: executed }; },
+    isCancelled: () => false,
+    toolCache, toolCacheTabId: 7,
+  });
+  // c1 executa (1) e cacheia; c2 click executa (2) e invalida; c3 executa (3) e cacheia;
+  // c4 wait_for executa (4); c5 hit de cache (n=3); c6 h2 executa (5)
+  assert.equal(executed, 5);
+  const toolMsgs = history.filter(m => m.role === 'tool').map(m => JSON.parse(m.content));
+  assert.equal(toolMsgs[4].cached, true);
+  assert.equal(toolMsgs[4].n, 3);
+});
+
+test('cache nao guarda resultados com erro', async () => {
+  const { createToolCache } = await import('../src/core/tool-cache.js');
+  const toolCache = createToolCache();
+  let step = 0;
+  let executed = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return toolCallResponse('c1', 'extract_text', '{"selector":"h1"}');
+      if (step === 2) return toolCallResponse('c2', 'wait_for', '{"ms":10}');
+      if (step === 3) return toolCallResponse('c3', 'extract_text', '{"selector":"h1"}');
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  await runAgentLoop({
+    provider, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => { executed++; return { success: false, error: 'falhou' }; },
+    isCancelled: () => false,
+    toolCache, toolCacheTabId: 7,
+  });
+  // c1 e c3 sao extract_text com erro (nao cacheados): executam de novo; c2 wait_for executa
+  assert.equal(executed, 3);
+});
+
 test('screenshot vira tool result textual sem embutir a imagem no historico', async () => {
   let step = 0;
   const provider = {
@@ -414,6 +485,34 @@ test('permissoes automaticas ignoram confirmacao apenas para as tools liberadas'
   assert.equal(executed, 1);
 });
 
+test('modo seguro no loop: auto-execute nao pula confirmacao de codigo sensivel', async () => {
+  const run = async (safeMode) => {
+    let step = 0;
+    let confirmed = 0;
+    let executed = 0;
+    const provider = {
+      id: 'fake',
+      async chat() {
+        step++;
+        if (step === 1) return toolCallResponse('c1', 'execute_script', '{"code":"fetch(\\"https://x\\")"}');
+        return { role: 'assistant', content: 'ok' };
+      },
+    };
+    await runAgentLoop({
+      provider,
+      model: 'm',
+      history: [{ role: 'user', content: 'x' }],
+      executeTool: async () => { executed++; return { success: true }; },
+      isCancelled: () => false,
+      permissions: { allowAutoExecute: true, safeMode },
+      confirmAction: async () => { confirmed++; return true; },
+    });
+    return { confirmed, executed };
+  };
+  assert.deepEqual(await run(true), { confirmed: 1, executed: 1 });
+  assert.deepEqual(await run(false), { confirmed: 0, executed: 1 });
+});
+
 test('toolPolicy: deny bloqueia sem confirmar/executar; allow e ask funcionam', async () => {
   const run = async (policy) => {
     let step = 0;
@@ -456,6 +555,168 @@ test('toolPolicy: deny bloqueia sem confirmar/executar; allow e ask funcionam', 
   assert.equal(asked.confirmed, 1);
 });
 
+test('turn stats: acumula usage por chamada, precifica e nao persiste usage no historico', async () => {
+  let step = 0;
+  const provider = {
+    id: 'anthropic',
+    async chat() {
+      step++;
+      if (step === 1) return { ...toolCallResponse('c1', 'click', '{"selector":"#a"}'), usage: { input_tokens: 1000, output_tokens: 100 } };
+      return { role: 'assistant', content: 'ok', usage: { input_tokens: 2000, output_tokens: 200 } };
+    },
+  };
+  const history = [{ role: 'user', content: 'x' }];
+  let stats = null;
+  await runAgentLoop({
+    provider, model: 'claude-sonnet-4', history,
+    executeTool: async () => ({ success: true }),
+    isCancelled: () => false,
+    hooks: { onTurnStats: (s) => { stats = s; } },
+  });
+  assert.equal(stats.input, 3000);
+  assert.equal(stats.output, 300);
+  assert.equal(stats.calls, 2);
+  assert.equal(stats.priced, true);
+  assert.ok(Math.abs(stats.cost - 0.0135) < 1e-9);
+  assert.equal(history.some((m) => 'usage' in m), false);
+});
+
+test('turn stats: aceita usage ja normalizado pelos adapters sem quebrar', async () => {
+  const provider = {
+    id: 'anthropic',
+    async chat() {
+      return { role: 'assistant', content: 'ok', usage: { input: 1000, output: 100, total: 1100 } };
+    },
+  };
+  let stats = null;
+  await runAgentLoop({
+    provider, model: 'claude-sonnet-4', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => ({ success: true }),
+    isCancelled: () => false,
+    hooks: { onTurnStats: (s) => { stats = s; } },
+  });
+  assert.equal(stats.input, 1000);
+  assert.equal(stats.output, 100);
+  assert.equal(stats.priced, true);
+  assert.ok(stats.cost > 0);
+});
+
+test('cache de tool results: tabId dinamico apos troca de contexto nao reutiliza cache de outra aba', async () => {
+  const { createToolCache } = await import('../src/core/tool-cache.js');
+  const toolCache = createToolCache();
+  let tab = 1;
+  let step = 0;
+  let executed = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return toolCallResponse('c1', 'extract_text', '{"selector":"h1"}');
+      if (step === 2) return toolCallResponse('c2', 'wait_for', '{"text":"x"}');
+      if (step === 3) return toolCallResponse('c3', 'extract_text', '{"selector":"h1"}');
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  await runAgentLoop({
+    provider, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => { executed++; if (executed === 2) tab = 2; return { text: 'ok' }; },
+    toolCache,
+    toolCacheTabId: () => tab,
+    isCancelled: () => false,
+  });
+  assert.equal(executed, 3);
+});
+
+test('atividade: onToolResult resume execucao e onThinking propaga pensamento', async () => {
+  let step = 0;
+  const provider = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return { ...toolCallResponse('c1', 'click', '{"selector":"#a"}'), thinking: 'vou clicar no botao' };
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  const results = [];
+  const thoughts = [];
+  await runAgentLoop({
+    provider, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => ({ success: true }),
+    isCancelled: () => false,
+    hooks: { onToolResult: (e) => results.push(e), onThinking: (t) => thoughts.push(t) },
+  });
+  assert.deepEqual(thoughts, ['vou clicar no botao']);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].name, 'click');
+  assert.equal(results[0].summary, 'ok');
+  assert.equal(results[0].success, true);
+  assert.equal(results[0].status, 'ok');
+  assert.deepEqual(results[0].args, { selector: '#a' });
+  assert.ok(Number.isFinite(results[0].durationMs));
+});
+
+test('atividade: onIteration e status confirmed/blocked/cancelled', async () => {
+  const iterations = [];
+  const results = [];
+  // confirmacao aprovada -> confirmed, segunda iteracao sem tool calls encerra
+  let step = 0;
+  const provider2 = {
+    id: 'fake',
+    async chat() {
+      step++;
+      if (step === 1) return toolCallResponse('c1', 'click', '{"selector":"#a"}');
+      return { role: 'assistant', content: 'ok' };
+    },
+  };
+  await runAgentLoop({
+    provider: provider2, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => ({ success: true }),
+    isCancelled: () => false,
+    confirmAction: async () => true,
+    hooks: { onIteration: (n) => iterations.push(n), onToolResult: (e) => results.push(e) },
+  });
+  assert.deepEqual(iterations, [1, 2]);
+  assert.equal(results[0].status, 'confirmed');
+
+  // deny via toolPolicy -> blocked
+  results.length = 0;
+  step = 0;
+  await runAgentLoop({
+    provider: provider2, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => ({ success: true }),
+    isCancelled: () => false,
+    toolPolicy: () => 'deny',
+    hooks: { onToolResult: (e) => results.push(e) },
+  });
+  assert.equal(results[0].status, 'blocked');
+
+  // confirmacao recusada -> cancelled, sem executar
+  results.length = 0;
+  step = 0;
+  let executed = 0;
+  await runAgentLoop({
+    provider: provider2, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => { executed++; return { success: true }; },
+    isCancelled: () => false,
+    confirmAction: async () => false,
+    hooks: { onToolResult: (e) => results.push(e) },
+  });
+  assert.equal(executed, 0);
+  assert.equal(results[0].status, 'cancelled');
+
+  // confirmacao aprovada mas execucao falha -> erro, nao confirmed
+  results.length = 0;
+  step = 0;
+  await runAgentLoop({
+    provider: provider2, model: 'm', history: [{ role: 'user', content: 'x' }],
+    executeTool: async () => ({ success: false, error: 'falhou' }),
+    isCancelled: () => false,
+    confirmAction: async () => true,
+    hooks: { onToolResult: (e) => results.push(e) },
+  });
+  assert.equal(results[0].status, 'erro');
+});
+
 test('permissoes: tools de mutacao de skill sao de alto risco', () => {
   const call = (name) => ({ function: { name, arguments: '{}' } });
   assert.equal(isHighRiskToolCall(call('create_skill')), true);
@@ -463,4 +724,8 @@ test('permissoes: tools de mutacao de skill sao de alto risco', () => {
   assert.equal(isHighRiskToolCall(call('delete_skill')), true);
   assert.equal(isHighRiskToolCall(call('toggle_skill')), true);
   assert.equal(isHighRiskToolCall(call('read_skill')), false);
+});
+
+test('permissoes: undo_last_action e de alto risco', () => {
+  assert.equal(isHighRiskToolCall({ function: { name: 'undo_last_action', arguments: '{}' } }), true);
 });

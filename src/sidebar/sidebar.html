@@ -86,6 +86,7 @@
             <option value="">Carregando...</option>
           </select>
           <span id="connection-indicator" class="connection-dot" role="img" aria-label="Conexao com o modelo desconhecida" title="Conexao com o modelo desconhecida"></span>
+          <span id="rate-limit-info" class="rate-limit-info" title="Cota restante do provider" hidden></span>
         </div>
       </header>
 
@@ -162,7 +163,14 @@
               <span id="typing-dots" class="typing-dots" aria-hidden="true" hidden><span></span><span></span><span></span></span>
               <span id="status-text" role="status" aria-live="polite"></span>
             </div>
+            <div id="actions-menu" class="actions-menu" role="menu" hidden></div>
             <div class="composer">
+              <button id="actions-menu-btn" class="btn-icon actions-menu-btn" type="button" title="Acoes rapidas" aria-label="Acoes rapidas" aria-haspopup="menu" aria-expanded="false">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 5v14"></path>
+                  <path d="M5 12h14"></path>
+                </svg>
+              </button>
               <textarea id="user-input" placeholder="Pergunte algo sobre a pagina..." rows="1" aria-label="Mensagem"></textarea>
               <button id="send-btn" class="btn-primary btn-send" title="Enviar" aria-label="Enviar">
                 <svg class="icon icon-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -197,64 +205,97 @@
       <div id="config-view" class="view">
         <div class="config-screen">
           <h2 class="view-title">Configuracoes</h2>
-          <div class="settings-row settings-row-column">
-            <span id="tool-capability-status">Tool calling: desconhecido</span>
-            <div class="settings-actions">
-              <button id="tool-capability-test" class="btn-secondary btn-small" type="button">Testar tool calling</button>
-              <button id="tool-capability-clear" class="btn-secondary btn-small" type="button">Esquecer resultado</button>
+          <details class="config-group">
+            <summary>Modelo e tool calling</summary>
+            <div class="config-group-body">
+              <div class="settings-row settings-row-column">
+                <span id="tool-capability-status">Tool calling: desconhecido</span>
+                <div class="settings-actions">
+                  <button id="tool-capability-test" class="btn-secondary btn-small" type="button">Testar tool calling</button>
+                  <button id="tool-capability-clear" class="btn-secondary btn-small" type="button">Esquecer resultado</button>
+                </div>
+              </div>
             </div>
-          </div>
-          <label class="settings-row">
-            <span>Tema</span>
-            <select id="theme-select" class="select" aria-label="Tema"></select>
-          </label>
-          <label class="settings-row">
-            <span>Gerenciar contexto automaticamente por modelo</span>
-            <input id="context-budget-enabled" type="checkbox" class="switch-input" aria-label="Gerenciar contexto automaticamente por modelo">
-          </label>
-          <div class="settings-row settings-row-column context-summary-row">
-            <span id="context-status">Contexto: gerenciamento desligado</span>
-            <div class="settings-actions">
-              <button id="context-diagnostic-btn" class="btn-secondary btn-small" type="button">Diagnostico de contexto</button>
+          </details>
+          <details class="config-group">
+            <summary>Interface</summary>
+            <div class="config-group-body">
+              <label class="settings-row">
+                <span>Tema</span>
+                <select id="theme-select" class="select" aria-label="Tema"></select>
+              </label>
+              <div class="settings-row settings-row-column">
+                <span>Quick actions</span>
+                <div id="quick-actions-config" class="quick-actions-config"></div>
+              </div>
             </div>
-          </div>
-          <div class="context-panel">
-            <div class="section-title">Contexto do modelo atual</div>
-            <div id="context-model-info" class="muted">Sem modelo selecionado</div>
-            <div class="context-override-grid">
-              <label class="field-label">Janela (tokens)<input id="context-override-window" class="text-input" type="number" min="512" max="10000000" placeholder="auto/detectado"></label>
-              <label class="field-label">Saida maxima<input id="context-override-output" class="text-input" type="number" min="64" placeholder="4096"></label>
-              <label class="field-label">Teto de entrada<input id="context-override-input" class="text-input" type="number" min="512" placeholder="auto"></label>
+          </details>
+          <details class="config-group">
+            <summary>Contexto</summary>
+            <div class="config-group-body">
+              <label class="settings-row">
+                <span>Gerenciar contexto automaticamente por modelo</span>
+                <input id="context-budget-enabled" type="checkbox" class="switch-input" aria-label="Gerenciar contexto automaticamente por modelo">
+              </label>
+              <div class="settings-row settings-row-column context-summary-row">
+                <span id="context-status">Contexto: gerenciamento desligado</span>
+                <div class="settings-actions">
+                  <button id="context-diagnostic-btn" class="btn-secondary btn-small" type="button" aria-expanded="false">Diagnostico de contexto</button>
+                </div>
+              </div>
+              <div class="context-panel">
+                <div class="section-title">Contexto do modelo atual</div>
+                <div id="context-model-info" class="muted">Sem modelo selecionado</div>
+                <div class="context-override-grid">
+                  <label class="field-label">Janela (tokens)<input id="context-override-window" class="text-input" type="number" min="512" max="10000000" placeholder="auto/detectado"></label>
+                  <label class="field-label">Saida maxima<input id="context-override-output" class="text-input" type="number" min="64" placeholder="4096"></label>
+                  <label class="field-label">Teto de entrada<input id="context-override-input" class="text-input" type="number" min="512" placeholder="auto"></label>
+                </div>
+                <div class="settings-actions">
+                  <button id="context-override-save" class="btn-secondary btn-small" type="button">Salvar override</button>
+                  <button id="context-override-remove" class="btn-ghost btn-small" type="button">Remover override</button>
+                </div>
+              </div>
+              <pre id="context-diagnostic-output" class="preview-box context-diagnostic" hidden></pre>
             </div>
-            <div class="settings-actions">
-              <button id="context-override-save" class="btn-secondary btn-small" type="button">Salvar override</button>
-              <button id="context-override-remove" class="btn-ghost btn-small" type="button">Remover override</button>
+          </details>
+          <details class="config-group">
+            <summary>Pagina e seguranca</summary>
+            <div class="config-group-body">
+              <label class="settings-row">
+                <span>Atualizar contexto de pagina automaticamente</span>
+                <input id="auto-refresh" type="checkbox" class="switch-input" aria-label="Atualizar contexto de pagina automaticamente">
+              </label>
+              <label class="settings-row">
+                <span>Interceptar .user.js</span>
+                <input id="auto-intercept" type="checkbox" class="switch-input" aria-label="Interceptar .user.js">
+              </label>
+              <label class="settings-row">
+                <span>Permitir execucao automatica de scripts temporarios</span>
+                <input id="auto-execute-scripts" type="checkbox" class="switch-input" aria-label="Permitir execucao automatica de scripts temporarios">
+              </label>
+              <label class="settings-row">
+                <span>Permitir criacao e atualizacao automatica de scripts guardados</span>
+                <input id="auto-save-scripts" type="checkbox" class="switch-input" aria-label="Permitir criacao e atualizacao automatica de scripts guardados">
+              </label>
+              <label class="settings-row">
+                <span>Modo seguro para execute_script (confirmar codigo sensivel)</span>
+                <input id="safe-mode" type="checkbox" class="switch-input" aria-label="Modo seguro para execute_script">
+              </label>
             </div>
-          </div>
-          <pre id="context-diagnostic-output" class="preview-box context-diagnostic" hidden></pre>
-          <label class="settings-row">
-            <span>Atualizar contexto de pagina automaticamente</span>
-            <input id="auto-refresh" type="checkbox" class="switch-input" aria-label="Atualizar contexto de pagina automaticamente">
-          </label>
-          <label class="settings-row">
-            <span>Interceptar .user.js</span>
-            <input id="auto-intercept" type="checkbox" class="switch-input" aria-label="Interceptar .user.js">
-          </label>
-          <label class="settings-row">
-            <span>Permitir execucao automatica de scripts temporarios</span>
-            <input id="auto-execute-scripts" type="checkbox" class="switch-input" aria-label="Permitir execucao automatica de scripts temporarios">
-          </label>
-          <label class="settings-row">
-            <span>Permitir criacao e atualizacao automatica de scripts guardados</span>
-            <input id="auto-save-scripts" type="checkbox" class="switch-input" aria-label="Permitir criacao e atualizacao automatica de scripts guardados">
-          </label>
-          <label class="settings-row">
-            <span>Modo dev (mostra botao de recarregar extensao)</span>
-            <input id="dev-mode" type="checkbox" class="switch-input" aria-label="Modo dev">
-          </label>
-          <div class="settings-row">
-            <button id="dev-reload" class="btn-secondary btn-small" type="button" hidden>Recarregar extensao</button>
-          </div>
+          </details>
+          <details class="config-group">
+            <summary>Desenvolvimento</summary>
+            <div class="config-group-body">
+              <label class="settings-row">
+                <span>Modo dev (mostra botao de recarregar extensao)</span>
+                <input id="dev-mode" type="checkbox" class="switch-input" aria-label="Modo dev">
+              </label>
+              <div class="settings-row">
+                <button id="dev-reload" class="btn-secondary btn-small" type="button" hidden>Recarregar extensao</button>
+              </div>
+            </div>
+          </details>
         </div>
       </div>
     </div>

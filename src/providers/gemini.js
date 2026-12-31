@@ -42,7 +42,7 @@ export async function chat(config, def, messages, model, options = {}) {
   const url = `${geminiBase(config)}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const data = await providerFetchJson({
     url, method: 'POST', headers: { ...geminiHeaders(config), 'Content-Type': 'application/json' }, body,
-    timeoutMs: config.timeoutMs, label: def.label, secrets: [config.apiKey],
+    timeoutMs: config.timeoutMs, label: def.label, secrets: [config.apiKey], rateLimit: config.rateLimit,
   });
   if (!data?.candidates?.length && data?.promptFeedback?.blockReason) {
     throw new ProviderError('GEMINI_BLOCKED', `Gemini bloqueou a resposta: ${data.promptFeedback.blockReason}`);

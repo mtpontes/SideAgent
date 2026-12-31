@@ -29,6 +29,7 @@ export const TOOLS = [
         properties: {
           code: { type: 'string', description: 'Codigo JavaScript para executar na pagina' },
           timeout_ms: { type: 'integer', minimum: 100, maximum: 15000, description: 'Timeout em ms (default 5000)' },
+          target: { type: 'string', description: 'Opcional: seletor CSS do elemento alvo; guarda snapshot (outerHTML ate 200k) para undo_last_action. Sem target, execute_script nao e reversivel.' },
         },
         required: ['code'],
       },
@@ -190,6 +191,14 @@ export const TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'undo_last_action',
+      description: 'Desfaz a ultima acao reversivel na pagina (type, select_option ou execute_script com target). Click e execute_script sem target nao sao reversiveis. Pede confirmacao.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'extract_links',
       description: 'Extrai links (texto, href absoluto e selector) da pagina ou de um elemento/subarvore, com limite e deduplicacao.',
       parameters: {
@@ -212,6 +221,43 @@ export const TOOLS = [
           selector: { type: 'string', description: 'Seletor CSS da tabela (ou elemento que contenha uma tabela)' },
         },
         required: ['selector'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_tabs',
+      description: 'Lista as abas abertas na janela atual (id, titulo, url, ativa) e qual e a aba de contexto do agente.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'open_tab',
+      description: 'Abre uma URL em nova aba (inativa por padrao; active=true ativa e passa a ser o contexto). Sem confirmacao.',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: 'URL http(s) a abrir' },
+          active: { type: 'boolean', description: 'Ativa a nova aba e segue como contexto (default false)' },
+        },
+        required: ['url'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'switch_context',
+      description: 'Troca a aba de contexto do agente para outra aba aberta (sem ativá-la na janela). Use followActive=true para voltar a seguir a aba ativa.',
+      parameters: {
+        type: 'object',
+        properties: {
+          tabId: { type: 'integer', description: 'ID da aba (ver list_tabs)' },
+          followActive: { type: 'boolean', description: 'Volta a seguir a aba ativa da janela (default false)' },
+        },
       },
     },
   },
@@ -502,11 +548,14 @@ export const SYSTEM_PROMPT = `Voce e um agente de IA que vive dentro de uma exte
 Suas capacidades de navegador:
 - Ver a pagina: get_page_context (use selector/include_html com moderacao), extract_text,
   extract_links, extract_table, get_selected_elements, screenshot
-- Interagir: click, type, hover, press_key, select_option, scroll
+- Interagir: click, type, hover, press_key, select_option, scroll, undo_last_action
+  (desfaz type/select_option/execute_script com target; click e execute_script sem target sao nao reversiveis)
 - Esperar mudancas: wait_for (prefira a loops/sleep)
 - Manipular DOM livremente via execute_script (use como ultimo recurso; tem poder total)
 - Gerenciar userscripts persistentes: get_scripts, get_script, create_script, update_script,
   delete_script, toggle_script, check_update, apply_update, get_script_diff e get_script_logs
+- Abas: list_tabs, open_tab (sem confirmacao) e switch_context (aba de contexto separada da
+  aba ativa; tools de pagina agem na aba de contexto)
 
 TOOLS DE PAGINA:
 - Comece pelo get_page_context mais barato possivel: sem HTML por padrao; use selector para

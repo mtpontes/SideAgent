@@ -1,5 +1,6 @@
 // Conversao pura entre o formato interno (estilo OpenAI) e a API Anthropic usada pelo Basalt.
 // ponytail: sem SDK, sem cache/streaming — apenas o mapeamento minimo.
+import { normalizeUsage } from './token-pricing.js';
 
 export function toAnthropicTools(tools) {
   return tools.map(t => ({
@@ -27,6 +28,8 @@ export function toAnthropicMessages(messages) {
     if (msg.role === 'assistant') {
       // ponytail: content + tool_calls juntos (OpenAI style)
       const blocks = [];
+      // Fase 13.3: preserva thinking na ida e volta (display/transiente)
+      if (msg.thinking) blocks.push({ type: 'thinking', thinking: msg.thinking });
       if (msg.content) blocks.push({ type: 'text', text: msg.content });
       if (msg.tool_calls) {
         for (const tc of msg.tool_calls) {
@@ -87,9 +90,14 @@ export function fromAnthropicResponse(data) {
           arguments: JSON.stringify(block.input),
         },
       });
+    } else if (block.type === 'thinking' && block.thinking) {
+      // Fase 13.3: preserva thinking para a trilha de atividade
+      msg.thinking = (msg.thinking ? `${msg.thinking}\n` : '') + block.thinking;
     }
-    // ponytail: ignora thinking blocks
+    // ponytail: demais tipos de bloco sao ignorados
   }
+  const usage = normalizeUsage(data?.usage);
+  if (usage) msg.usage = usage;
 
   return msg;
 }

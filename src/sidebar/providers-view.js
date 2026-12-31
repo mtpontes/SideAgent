@@ -161,6 +161,7 @@ function openEditor(id) {
     headersText: headersToText(config.headers),
     defaultModel: config.defaultModel || '',
     timeoutMs: config.timeoutMs || 30000,
+    rateLimitMax: config.rateLimit?.maxRequests ?? (def.local ? 0 : 20),
     preset: config.preset || '',
     apiKey: '',
     rememberKey: config.hasLocalKey || !config.hasSessionKey,
@@ -241,6 +242,13 @@ function renderEditor() {
     value: String(f.timeoutMs),
     oninput: (e) => { f.timeoutMs = Number(e.target.value); },
   });
+  const rateLimitInput = el('input', {
+    class: 'text-input',
+    type: 'number',
+    min: '0',
+    value: String(f.rateLimitMax),
+    oninput: (e) => { f.rateLimitMax = Number(e.target.value); },
+  });
   const save = async () => {
     const check = validateProviderBaseUrl(f.baseUrl);
     if (!check.ok) { setBanner(check.error, true); render(); return; }
@@ -251,6 +259,7 @@ function renderEditor() {
         headers: parseHeadersText(f.headersText),
         defaultModel: f.defaultModel.trim(),
         timeoutMs: f.timeoutMs,
+        rateLimit: { maxRequests: f.rateLimitMax },
         preset: def.presets?.length ? (f.preset || 'custom') : undefined,
         apiKey: apiKey || undefined,
         rememberKey: f.rememberKey,
@@ -291,6 +300,7 @@ function renderEditor() {
         field('Headers extras (Nome: valor por linha)', headersArea),
         field('Modelo padrao (fallback se a lista falhar)', modelInput),
         field('Timeout (ms)', timeoutInput),
+        field('Limite de requisicoes/min (0 = desligado)', rateLimitInput),
       ),
       el('div', { class: 'muted', text: 'A chave fica fora do historico, do prompt e dos logs. Se "Salvar chave neste navegador" estiver desmarcado, ela fica apenas na sessao (storage.session).' }),
     ),

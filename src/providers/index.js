@@ -6,6 +6,7 @@ import {
   getLastProviderModel, saveLastProviderModel,
 } from './config.js';
 import { ProviderError, providerErrorMessage } from '../core/provider-errors.js';
+import { getRateLimitInfo } from './http.js';
 import * as openaiCompatible from './openai-compatible.js';
 import * as anthropic from './anthropic.js';
 import * as gemini from './gemini.js';
@@ -67,6 +68,9 @@ function createProvider(def) {
       const res = await this.listModelInfos();
       if (!res.ok) return res;
       return { ok: true, models: res.models.map((m) => m.id) };
+    },
+    getRateLimitInfo() {
+      return getRateLimitInfo(def.label);
     },
     async chat(messages, model, options = {}) {
       const config = getProviderConfig(def.id);

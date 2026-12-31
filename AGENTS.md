@@ -60,7 +60,8 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
   (barra/lista do picker), `dropdown.js` (selects custom), `context-config.js`
   (flag/overrides de contexto por modelo), `tool-router.js` (page/userscript/skill/MCP),
   `tool-capability.js` (cache/probe de tool calling por modelo), `skills-store.js`,
-  `skills-view.js`, `skill-tools.js`, `mcp-tools.js`, `mcp-view.js`.
+  `skills-view.js`, `skill-tools.js`, `mcp-tools.js`, `mcp-view.js`,
+  `quick-actions.js` (chips acima do composer + gerenciamento em Config).
 - `src/background/mcp/` - `manager.js` (config MCP, conexoes HTTP/stdio, discovery,
   policies/auditoria, tools dinamicas) e `http-client.js`; `mcp/bridge.mjs` e o sidecar
   Node 22 sem dependencias para servidores stdio (localhost + token).
@@ -73,8 +74,10 @@ src/sidebar/main.js --(chrome.runtime)--> src/background/index.js --(chrome.tabs
   DOM, selecao multipla numerada, actions start/stop/remove/clear/highlight).
 - `src/core/` - logica pura: `tools.js` (TOOLS + SYSTEM_PROMPT), `anthropic.js`
   (conversao OpenAI <-> Anthropic), `history.js` (sanitizacao/limite do historico),
-  `skills.js`, `mcp-protocol.js`, `gemini.js`, `provider-config.js`,
-  `provider-errors.js`, `tool-capability.js`, `model-context.js` (orcamento de contexto).
+  `skills.js` (frontmatter inclui `quickAction`), `mcp-protocol.js`, `gemini.js`,
+  `provider-config.js`, `provider-errors.js`, `tool-capability.js`, `model-context.js`
+  (orcamento de contexto), `script-validator.js` (modo seguro de execute_script),
+  `tool-cache.js` (cache de tool results), `quick-actions.js` (chips/estado).
   `toolCapabilities` (storage.local) guarda probe por provider/modelo; modelo
   `unsupported` nao recebe skills/MCP no turno.
 - `src/shared/constants.js` - tipos de mensagem (MSG), caminho do content script, chaves
@@ -98,12 +101,15 @@ Definidas em `src/core/tools.js` (formato function-calling, usado pelo Ollama) e
 traduzidas para o formato Anthropic em `src/core/anthropic.js` (usado pelo Basalt):
 tools de pagina (`get_page_context`, `execute_script`, `click`, `type`, `extract_text`,
 `screenshot`, `get_selected_elements`, `wait_for`, `hover`, `press_key`, `scroll`,
-`select_option`, `extract_links`, `extract_table`), userscripts (`get_scripts`,
+`select_option`, `extract_links`, `extract_table`, `undo_last_action`), abas
+(`list_tabs`, `open_tab`, `switch_context`), userscripts (`get_scripts`,
 `get_script`, `create_script`, `update_script`, `delete_script`, `toggle_script`,
 `check_update`, `apply_update`, `get_script_diff`, `get_script_logs`), skills, MCP e helpers MCP, roteadas em
 `src/sidebar/tool-router.js`; `click`, `type` com submit, `select_option`, `press_key`
 com Enter e mutacoes de userscript/skill passam por confirmacao de alto risco
-(`confirmAction` em `agent.js`/`ui.js`); `execute_script` respeita `ui:autoExecuteScripts`.
+(`confirmAction` em `agent.js`/`ui.js`); `execute_script` respeita `ui:autoExecuteScripts`;
+com `ui:safeMode` ligado, codigo sensivel (`script-validator.js`) exige confirmacao
+informada mesmo com auto-execute.
 
 ## Persistencia do chat
 

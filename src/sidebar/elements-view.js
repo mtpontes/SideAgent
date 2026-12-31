@@ -68,6 +68,7 @@ function renderList() {
 function syncControls() {
   const count = state.selections.length;
   const active = state.active;
+  if (els.elementPicker) els.elementPicker.hidden = !active && count === 0;
   if (els.elementPickToggle) {
     els.elementPickToggle.disabled = state.busy;
     els.elementPickToggle.classList.toggle('is-active', active);

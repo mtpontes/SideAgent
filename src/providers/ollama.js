@@ -1,5 +1,6 @@
 // Provider Ollama (API nativa local) como adapter no contrato de providers.
 import { TOOLS } from '../core/tools.js';
+import { normalizeUsage } from '../core/token-pricing.js';
 import { providerFetchJson, providerHeaders, joinUrl } from './http.js';
 
 export async function listModelInfos(config, def) {
@@ -40,19 +41,22 @@ export async function listModels(config, def) {
 
 export async function chat(config, def, messages, model, options = {}) {
   const tools = options.tools ?? TOOLS;
-  const payload = { model, messages, stream: false };
+  // Fase 13.3: thinking e transiente de display; nao vai no body do provider
+  const payload = { model, messages: messages.map(({ thinking, ...rest }) => rest), stream: false };
   if (Array.isArray(tools) && tools.length) payload.tools = tools;
   if (options.maxTokens) payload.options = { num_predict: options.maxTokens };
   const url = joinUrl(config.baseUrl, '/api/chat');
   const data = await providerFetchJson({
     url, method: 'POST', headers: providerHeaders(config, { 'Content-Type': 'application/json' }), body: payload,
-    timeoutMs: config.timeoutMs, label: def.label, secrets: [config.apiKey],
+    timeoutMs: config.timeoutMs, label: def.label, secrets: [config.apiKey], rateLimit: config.rateLimit,
   });
   if (!data?.message) throw new Error(`${def.label} retornou resposta sem message`);
   const msg = data.message;
+  const usage = normalizeUsage(data);
   return {
     role: 'assistant',
     content: typeof msg.content === 'string' ? msg.content : '',
     ...(Array.isArray(msg.tool_calls) && msg.tool_calls.length ? { tool_calls: msg.tool_calls } : {}),
+    ...(usage ? { usage } : {}),
   };
 }

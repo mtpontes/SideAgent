@@ -5,6 +5,7 @@ import { listModels as openaiList, chat as openaiChat } from '../src/providers/o
 import { listModels as anthropicList, chat as anthropicChat } from '../src/providers/anthropic.js';
 import { listModels as geminiList, chat as geminiChat } from '../src/providers/gemini.js';
 import { listModels as ollamaList, chat as ollamaChat } from '../src/providers/ollama.js';
+import { providerFetchJson, getRateLimitInfo, clearRateLimitInfo } from '../src/providers/http.js';
 
 function withFetch(fake, fn) {
   const original = globalThis.fetch;
@@ -107,6 +108,61 @@ test('Gemini adapter: listModels/chat com x-goog-api-key no header', async () =>
     assert.equal(calls[1].url.includes('gk-test'), false);
     assert.equal(calls[1].url.endsWith('/v1beta/models/gemini-x:generateContent'), true);
   });
+});
+
+test('thinking transiente nao vai no body de OpenAI-compatible nem Ollama', async () => {
+  const bodies = [];
+  const history = [{ role: 'user', content: 'oi' }, { role: 'assistant', content: 'ok', thinking: 'segredo' }];
+  await withFetch(async (url, init) => {
+    bodies.push(JSON.parse(init.body));
+    if (url.endsWith('/api/chat')) return jsonRes({ message: { role: 'assistant', content: 'ok' } });
+    return jsonRes({ choices: [{ message: { role: 'assistant', content: 'ok' } }] });
+  }, async () => {
+    await openaiChat({ baseUrl: 'https://api.example.com/v1', apiKey: 'k', headers: {}, timeoutMs: 5000 }, { label: 'OpenAI' }, history, 'm', { tools: [] });
+    await ollamaChat({ baseUrl: 'http://localhost:11434', apiKey: '', headers: {}, timeoutMs: 5000 }, { label: 'Ollama' }, history, 'm', { tools: [] });
+  });
+  assert.equal('thinking' in bodies[0].messages[1], false);
+  assert.equal('thinking' in bodies[1].messages[1], false);
+});
+
+test('HTTP 429 no POST faz retry com rateLimit habilitado e respeita Retry-After', async () => {
+  let calls = 0;
+  await withFetch(async () => {
+    calls++;
+    if (calls === 1) return new Response('{}', { status: 429, headers: { 'Retry-After': '0' } });
+    return jsonRes({ choices: [{ message: { role: 'assistant', content: 'ok' } }], usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } });
+  }, async () => {
+    const config = {
+      baseUrl: 'https://api.example.com/v1', apiKey: 'k', headers: {}, timeoutMs: 5000,
+      rateLimit: { enabled: true, maxRequests: 20, windowMs: 60000, maxRetries: 2, retryBaseMs: 1, retryMaxMs: 5 },
+    };
+    const msg = await openaiChat(config, { label: 'OpenAI' }, [{ role: 'user', content: 'oi' }], 'm', { tools: [] });
+    assert.equal(msg.content, 'ok');
+    assert.deepEqual(msg.usage, { input: 10, output: 2, total: 12 });
+  });
+  assert.equal(calls, 2);
+});
+
+test('16.2: headers de cota ficam em memoria por label, sem header nada aparece', async () => {
+  clearRateLimitInfo('TesteCota');
+  assert.equal(getRateLimitInfo('TesteCota'), null);
+  await withFetch(async () => new Response(JSON.stringify({ ok: true }), {
+    status: 200,
+    headers: { 'x-ratelimit-remaining-requests': '17', 'x-ratelimit-reset-requests': '60' },
+  }), async () => {
+    await providerFetchJson({ url: 'https://api.example.com/v1/models', label: 'TesteCota' });
+  });
+  const info = getRateLimitInfo('TesteCota');
+  assert.equal(info.remaining, '17');
+  assert.equal(info.reset, '60');
+  assert.ok(Number.isFinite(info.at));
+  // resposta sem header nao sobrescreve
+  await withFetch(async () => jsonRes({ ok: true }), async () => {
+    await providerFetchJson({ url: 'https://api.example.com/v1/models', label: 'TesteCota' });
+  });
+  assert.equal(getRateLimitInfo('TesteCota').remaining, '17');
+  clearRateLimitInfo('TesteCota');
+  assert.equal(getRateLimitInfo('TesteCota'), null);
 });
 
 test('Ollama adapter: /api/tags e /api/chat com tools/options', async () => {

@@ -30,6 +30,10 @@ button {
   cursor: pointer;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 a {
   color: var(--color-accent);
 }

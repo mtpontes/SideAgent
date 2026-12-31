@@ -24,6 +24,7 @@ import { executeToolCall } from './tool-router.js';
 import { runAgentLoop } from './agent.js';
 import { initScriptsView, refreshScriptsView } from './scripts-view.js';
 import { initSkillsView, refreshSkillsView } from './skills-view.js';
+import { initQuickActions, renderQuickActionsConfig } from './quick-actions.js';
 import { initMcpView, refreshMcpView } from './mcp-view.js';
 import { initProvidersView, refreshProvidersView } from './providers-view.js';
 import * as chatsView from './chats-view.js';
@@ -37,6 +38,11 @@ import { normalizeSelections } from '../core/element-selection.js';
 import { initTheme } from '../shared/theme.js';
 import { MSG, PAGE_CONTEXT_PREFIX, LIMITS, STORAGE_KEYS } from '../shared/constants.js';
 import { TOOLS, SYSTEM_PROMPT } from '../core/tools.js';
+import { validateScriptSafety } from '../core/script-validator.js';
+import { formatCost } from '../core/token-pricing.js';
+import { formatActivityEntry, formatContextRetry, formatIteration, formatProviderError, truncateThinking } from '../core/activity.js';
+import { formatRateLimitInfo } from '../core/rate-limiter.js';
+import { createToolCache } from '../core/tool-cache.js';
 import { buildSkillsIndex } from '../core/skills.js';
 import { getEnabledSkills, listSkills } from './skills-store.js';
 import { providerErrorMessage } from '../core/provider-errors.js';
@@ -53,25 +59,30 @@ function providerEndpoint(providerId) {
 const AUTO_REFRESH_KEY = 'ui:autoRefreshContext';
 const AUTO_EXECUTE_KEY = 'ui:autoExecuteScripts';
 const AUTO_SAVE_SCRIPTS_KEY = 'ui:autoSaveScripts';
+const SAFE_MODE_KEY = 'ui:safeMode';
 
 let conversationHistory = [];
 let activeChatId = null;
 let activeChat = null;
 let chatOperationInFlight = 0;
 let currentTabId = null;
+let contextPinned = false; // Fase 14.1: aba de contexto fixada via switch_context
 let isProcessing = false;
 let cancelRequested = false;
 let currentModel = null;
 let autoRefreshEnabled = true;
 let autoExecuteScripts = false;
 let autoSaveScripts = false;
+let safeMode = false;
 let autoRefreshTimer = null;
 let lastContextSignature = '';
 let contextEnabled = false;
 let discoveredModelMeta = new Map();
 let lastContextStats = null;
+let lastTurnStats = null;
 let pickerActive = false;
 let selectedElements = [];
+const toolCache = createToolCache();
 let probeInFlight = null;
 let probeInFlightKey = '';
 
@@ -110,6 +121,7 @@ function setActiveChatState(chat) {
   activeChatId = chat?.id || null;
   conversationHistory = Array.isArray(chat?.messages) ? chat.messages : [];
   lastContextSignature = '';
+  lastTurnStats = null;
   if (chat) chatsView.setActiveTitle(chat.title);
 }
 
@@ -372,6 +384,8 @@ async function handleExternalChatChange({ activeChatId: nextActiveId, entries })
 function applyPickerState(active, selections) {
   pickerActive = Boolean(active);
   selectedElements = normalizeSelections(selections);
+  // selecao afeta get_page_context/get_selected_elements: cache da aba fica velho
+  toolCache.invalidateTab(currentTabId);
   elementsView.setPickerState(pickerActive, selectedElements);
 }
 
@@ -494,7 +508,7 @@ function hostOf(url) {
 
 function setPageIndicator(title, url) {
   const fallback = url ? (hostOf(url) || url) : '';
-  const label = title || fallback || 'Nenhuma pagina conectada';
+  const label = (contextPinned ? 'Aba de contexto: ' : '') + (title || fallback || 'Nenhuma pagina conectada');
   els.pageIndicator.textContent = label;
   els.pageIndicator.title = url ? `${title ? `${title}\n` : ''}${url}` : label;
 }
@@ -511,6 +525,8 @@ async function getActiveTab() {
 async function updateActiveTab() {
   const tab = await getActiveTab();
   if (!tab) return null;
+  // Aba de contexto fixada: a aba ativa da janela nao troca o contexto.
+  if (contextPinned && currentTabId && currentTabId !== tab.id) return tab;
   const previousTabId = currentTabId;
   if (previousTabId && previousTabId !== tab.id) {
     if (pickerActive) {
@@ -521,6 +537,28 @@ async function updateActiveTab() {
   currentTabId = tab.id;
   setPageIndicator(tab.title, tab.url);
   return tab;
+}
+
+async function switchContextTab(tabId) {
+  const previousTabId = currentTabId;
+  if (previousTabId) toolCache.invalidateTab(previousTabId);
+  toolCache.invalidateTab(tabId);
+  if (previousTabId && previousTabId !== tabId && pickerActive) {
+    try { await sendToPage(previousTabId, 'stop_element_pick'); } catch { /* ignore */ }
+  }
+  currentTabId = tabId;
+  contextPinned = true;
+  applyPickerState(false, []);
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab) setPageIndicator(tab.title, tab.url);
+  await refreshPageContext({ silent: true, force: true });
+}
+
+async function followActiveTab() {
+  contextPinned = false;
+  await updateActiveTab();
+  toolCache.invalidateTab(currentTabId);
+  await refreshPageContext({ silent: true, force: true });
 }
 
 function scheduleAutoRefresh(delay = 400) {
@@ -559,7 +597,7 @@ async function refreshPageContext({ silent = false, force = false } = {}) {
     if (Array.isArray(ctx.selectedElements) || typeof ctx.pickerActive === 'boolean') {
       applyPickerState(Boolean(ctx.pickerActive), ctx.selectedElements || []);
     }
-    if (force) lastContextSignature = '';
+    if (force) { lastContextSignature = ''; toolCache.invalidateTab(currentTabId); }
     if (replacePageContext(ctx)) await persistActiveChat(chatId, conversationHistory);
     if (!silent) {
       ui.setStatus('Contexto atualizado');
@@ -807,8 +845,15 @@ function previewContextStats(meta) {
 function updateContextMeter(stats) {
   const el = els.contextMeter;
   if (!el) return;
-  if (!contextEnabled || !currentModel) {
+  if (!currentModel || (!contextEnabled && !lastTurnStats)) {
     el.hidden = true;
+    return;
+  }
+  if (!contextEnabled) {
+    const t = lastTurnStats;
+    el.textContent = `Turno: ${formatTokenCount(t.input)} in / ${formatTokenCount(t.output)} out${t.estimated ? ' (entrada estimada)' : ''}${t.priced && formatCost(t.cost) ? ` | ~${formatCost(t.cost)}` : ''}`;
+    el.hidden = false;
+    el.classList.remove('is-over', 'is-warning');
     return;
   }
   const meta = resolveCurrentModelMeta();
@@ -818,9 +863,13 @@ function updateContextMeter(stats) {
   if (!st) { el.hidden = true; return; }
   const pct = Math.round((Number(st.utilization) || 0) * 100);
   const parts = [`Contexto: ~${formatTokenCount(st.estimatedInputTokens)} / ${formatTokenCount(st.inputBudget)} (${pct}%)`];
+  if (lastTurnStats) {
+    const t = lastTurnStats;
+    parts.push(`Turno: ${formatTokenCount(t.input)} in / ${formatTokenCount(t.output)} out${t.estimated ? ' (est.)' : ''}${t.priced && formatCost(t.cost) ? ` ~${formatCost(t.cost)}` : ''}`);
+  }
   if (st.omittedMessages > 0) parts.push(`${st.omittedMessages} msgs fora`);
   if (st.source === 'fallback') parts.push('janela estimada');
-  el.textContent = parts.join(' ? ');
+  el.textContent = parts.join(' | ');
   el.hidden = false;
   el.classList.toggle('is-over', !st.fits);
   el.classList.toggle('is-warning', st.fits && pct >= 80);
@@ -834,17 +883,31 @@ function updateContextMeter(stats) {
   ].filter(Boolean).join('\n');
 }
 
+function updateRateLimitInfo() {
+  const el = els.rateLimitInfo;
+  if (!el) return;
+  if (!els.providerSelect?.value) { el.hidden = true; return; }
+  const provider = getProvider(els.providerSelect.value);
+  const info = typeof provider?.getRateLimitInfo === 'function' ? provider.getRateLimitInfo() : null;
+  const formatted = formatRateLimitInfo(info);
+  if (!formatted) { el.hidden = true; return; }
+  el.textContent = formatted.label;
+  el.title = formatted.title;
+  el.hidden = false;
+}
+
 function refreshContextUi(stats = null) {
+  updateRateLimitInfo();
   const meta = resolveCurrentModelMeta();
   const hasModel = Boolean(currentModel && els.modelSelect?.value);
   if (els.contextModelInfo) {
     els.contextModelInfo.textContent = hasModel
-      ? `${meta.providerId} / ${meta.modelId} ? janela ${formatTokenCount(meta.contextWindow)} (${contextSourceLabel(meta)}) ? saida ${formatTokenCount(meta.maxOutputTokens)} ? teto ${meta.maxInputTokens ? formatTokenCount(meta.maxInputTokens) : 'auto'}`
+      ? `${meta.providerId} / ${meta.modelId} | janela ${formatTokenCount(meta.contextWindow)} (${contextSourceLabel(meta)}) | saida ${formatTokenCount(meta.maxOutputTokens)} | teto ${meta.maxInputTokens ? formatTokenCount(meta.maxInputTokens) : 'auto'}`
       : 'Sem modelo selecionado';
   }
   if (els.contextStatus) {
     els.contextStatus.textContent = contextEnabled
-      ? `Contexto: gerenciamento ligado${hasModel ? ` ? janela ${formatTokenCount(meta.contextWindow)} (${contextSourceLabel(meta)})` : ''}`
+      ? `Contexto: gerenciamento ligado${hasModel ? ` | janela ${formatTokenCount(meta.contextWindow)} (${contextSourceLabel(meta)})` : ''}`
       : 'Contexto: gerenciamento desligado (envio atual inalterado; diagnostico disponivel)';
   }
   if (hasModel && els.modelSelect) {
@@ -877,26 +940,35 @@ function formatContextDiagnostic(stats, meta) {
   const lines = [
     `Gerenciamento: ${contextEnabled ? 'LIGADO (adaptando envios)' : 'DESLIGADO (somente diagnostico; envio atual inalterado)'}`,
     `Modelo: ${meta.providerId} / ${meta.modelId}`,
-    `Origem: ${meta.local ? 'local' : 'nuvem'} ? janela ${meta.contextWindow} tokens (${contextSourceLabel(meta)})`,
-    `Reserva saida: ${stats.reserveOutput} tokens (max solicitado ${stats.maxOutputTokens}) ? margem ${stats.marginTokens} tokens`,
-    `Orcamento de entrada: ${stats.inputBudget} tokens${stats.maxInputTokens ? ` (teto manual ${stats.maxInputTokens})` : ''} ? escala ${stats.budgetScale}`,
+    `Origem: ${meta.local ? 'local' : 'nuvem'} | janela ${meta.contextWindow} tokens (${contextSourceLabel(meta)})`,
+    `Reserva saida: ${stats.reserveOutput} tokens (max solicitado ${stats.maxOutputTokens}) | margem ${stats.marginTokens} tokens`,
+    `Orcamento de entrada: ${stats.inputBudget} tokens${stats.maxInputTokens ? ` (teto manual ${stats.maxInputTokens})` : ''} | escala ${stats.budgetScale}`,
     `Fixo: system ${stats.systemTokens} + tools ${stats.toolsTokens} = ${stats.fixedTokens} tokens`,
-    `Tools: ${stats.toolsUsed}/${stats.toolsTotal} incluidas${stats.toolsPruned.length ? ` ? reduzidas: ${stats.toolsPruned.join(', ')}` : ''}`,
+    `Tools: ${stats.toolsUsed}/${stats.toolsTotal} incluidas${stats.toolsPruned.length ? ` | reduzidas: ${stats.toolsPruned.join(', ')}` : ''}`,
     `Contexto de pagina: ${stats.pageContextTokens} tokens`,
-    `Historico enviado: ${stats.includedMessages}/${stats.totalMessages} mensagens ? ${stats.historyTokens} tokens`,
-    `Mensagens antigas fora: ${stats.omittedMessages}${stats.compactionApplied ? ' ? nota de compactacao aplicada' : ''}`,
+    `Historico enviado: ${stats.includedMessages}/${stats.totalMessages} mensagens | ${stats.historyTokens} tokens`,
+    `Mensagens antigas fora: ${stats.omittedMessages}${stats.compactionApplied ? ' | nota de compactacao aplicada' : ''}`,
     `Resultado das tools limitado a ${stats.toolResultCap} chars nesta janela`,
-    `Estimativa de entrada: ${stats.estimatedInputTokens} / ${stats.inputBudget} tokens (${Math.round(stats.utilization * 100)}%) ? cabe: ${stats.fits ? 'sim' : 'NAO'}`,
+    `Estimativa de entrada: ${stats.estimatedInputTokens} / ${stats.inputBudget} tokens (${Math.round(stats.utilization * 100)}%) | cabe: ${stats.fits ? 'sim' : 'NAO'}`,
   ];
   return lines.join('\n');
 }
 
-async function renderContextDiagnostic() {
+function setDiagnosticVisible(visible) {
+  if (els.contextDiagnosticOutput) els.contextDiagnosticOutput.hidden = !visible;
+  if (els.contextDiagnosticBtn) els.contextDiagnosticBtn.setAttribute('aria-expanded', String(Boolean(visible)));
+}
+
+async function renderContextDiagnostic(force = false) {
   const out = els.contextDiagnosticOutput;
   if (!out) return;
+  if (!force && !out.hidden) {
+    setDiagnosticVisible(false);
+    return;
+  }
   if (!currentModel) {
     out.textContent = 'Nenhum modelo selecionado.';
-    out.hidden = false;
+    setDiagnosticVisible(true);
     return;
   }
   try {
@@ -909,14 +981,14 @@ async function renderContextDiagnostic() {
       history: conversationHistory,
     });
     out.textContent = formatContextDiagnostic(built.stats, meta);
-    out.hidden = false;
+    setDiagnosticVisible(true);
     if (contextEnabled) {
       lastContextStats = built.stats;
       refreshContextUi(built.stats);
     }
   } catch (e) {
     out.textContent = `Erro ao gerar diagnostico: ${String(e?.message || e)}`;
-    out.hidden = false;
+    setDiagnosticVisible(true);
   }
 }
 
@@ -935,7 +1007,7 @@ async function initSettings() {
       syncContextOverrideFields();
       ui.setStatus(contextEnabled ? 'Gerenciamento de contexto ativado' : 'Gerenciamento de contexto desativado');
       setTimeout(() => ui.setStatus('Pronto'), 1800);
-      if (els.contextDiagnosticOutput && !els.contextDiagnosticOutput.hidden) void renderContextDiagnostic();
+      if (els.contextDiagnosticOutput && !els.contextDiagnosticOutput.hidden) void renderContextDiagnostic(true);
     });
   }
   els.contextDiagnosticBtn?.addEventListener('click', () => { void renderContextDiagnostic(); });
@@ -998,15 +1070,18 @@ async function initSettings() {
     });
   };
   try {
-    const data = await chrome.storage.local.get([AUTO_EXECUTE_KEY, AUTO_SAVE_SCRIPTS_KEY]);
+    const data = await chrome.storage.local.get([AUTO_EXECUTE_KEY, AUTO_SAVE_SCRIPTS_KEY, SAFE_MODE_KEY]);
     autoExecuteScripts = data[AUTO_EXECUTE_KEY] === true;
     autoSaveScripts = data[AUTO_SAVE_SCRIPTS_KEY] === true;
+    safeMode = data[SAFE_MODE_KEY] === true;
   } catch {
     autoExecuteScripts = false;
     autoSaveScripts = false;
+    safeMode = false;
   }
   els.autoExecuteScriptsInput.checked = autoExecuteScripts;
   els.autoSaveScriptsInput.checked = autoSaveScripts;
+  if (els.safeModeInput) els.safeModeInput.checked = safeMode;
   bindAutoPermission(
     els.autoExecuteScriptsInput,
     AUTO_EXECUTE_KEY,
@@ -1020,6 +1095,13 @@ async function initSettings() {
     (value) => { autoSaveScripts = value; },
     'Criacao e atualizacao automatica de scripts guardados ativada',
     'Criacao e atualizacao automatica de scripts guardados desativada',
+  );
+  bindAutoPermission(
+    els.safeModeInput,
+    SAFE_MODE_KEY,
+    (value) => { safeMode = value; },
+    'Modo seguro para execute_script ativado',
+    'Modo seguro para execute_script desativado',
   );
 
   if (els.capabilityTest) {
@@ -1116,6 +1198,17 @@ function formatConfirmMessage(tc, parsedArgs, mcpToolInfo = {}) {
     lines.push('', 'Codigo:', preview);
     return lines.join('\n');
   }
+  if (name === 'execute_script') {
+    const code = String(parsedArgs.code || '');
+    const preview = code.length > 1200 ? `${code.slice(0, 1200)}\n...` : code;
+    const lines = ['Executar este codigo na pagina?'];
+    const { sensitive, findings } = validateScriptSafety(code);
+    if (safeMode && sensitive) {
+      lines.push(`Modo seguro: codigo toca superficies sensiveis (${findings.map(f => f.label).join(', ')}).`);
+    }
+    lines.push('', 'Codigo:', preview);
+    return lines.join('\n');
+  }
   if (name === 'delete_script') return `Remover o script ${parsedArgs.id}? Os valores GM tambem serao apagados.`;
   if (name === 'toggle_script') {
     return `${parsedArgs.enabled ? 'Ativar' : 'Desativar'} o script ${parsedArgs.id}?`;
@@ -1139,10 +1232,15 @@ function formatConfirmMessage(tc, parsedArgs, mcpToolInfo = {}) {
     const where = parsedArgs.selector ? ` em ${parsedArgs.selector}` : '';
     return `Pressionar ${parsedArgs.key}${where}?`;
   }
+  if (name === 'undo_last_action') {
+    return 'Desfazer a ultima acao do agente nesta aba (type/select_option/execute_script com target)? Click e execute_script sem target nao sao reversiveis.';
+  }
   return `Executar ${name}?\n\n${JSON.stringify(parsedArgs, null, 2)}`;
 }
 
 async function processUserMessage(userText) {
+  lastTurnStats = null;
+  ui.resetActivity();
   ui.setProcessing(true);
   chatsView.setBusy(true);
   elementsView.setBusy(true);
@@ -1194,11 +1292,22 @@ async function processUserMessage(userText) {
       systemPrompt: turn.systemPrompt,
       contextEnabled: turnContextEnabled,
       contextMeta: turnContextMeta,
-      executeTool: (tc) => executeToolCall(tc, { tabId: currentTabId, skillSession }),
+      executeTool: (tc) => executeToolCall(tc, {
+        tabId: currentTabId,
+        skillSession,
+        tabContext: {
+          getContextTabId: () => currentTabId,
+          onSwitchContext: switchContextTab,
+          onFollowActive: followActiveTab,
+        },
+      }),
+      toolCache,
+      toolCacheTabId: () => currentTabId,
       isCancelled: () => cancelRequested,
       permissions: {
         allowAutoExecute: autoExecuteScripts,
         allowAutoSaveScripts: autoSaveScripts,
+        safeMode,
       },
       toolPolicy: (tc) => {
         const info = mcpToolInfo[tc?.function?.name];
@@ -1220,9 +1329,18 @@ async function processUserMessage(userText) {
         },
         onContextRetry: ({ scale }) => {
           ui.setStatus(`Contexto excedido pelo modelo; reduzindo orcamento (${Math.round(scale * 100)}%)`);
+          ui.addActivityEntry(formatContextRetry({ scale }));
         },
+        onTurnStats: (stats) => {
+          lastTurnStats = stats;
+          refreshContextUi();
+        },
+        onThinking: (text) => ui.addActivityEntry(`Pensamento: ${truncateThinking(text)}`),
+        onToolResult: (entry) => ui.addActivityEntry(formatActivityEntry(entry)),
+        onIteration: (n) => ui.addActivityEntry(formatIteration(n)),
         onToolCalls: () => { markRuntimeToolUse(providerId, currentModel, endpoint).then(() => syncCapabilityStatus()).catch(() => {}); },
         onProviderError: (e) => {
+          ui.addActivityEntry(formatProviderError(e));
           if (e?.code === 'TOOLS_UNSUPPORTED') {
             markRuntimeToolsUnsupported(providerId, currentModel, endpoint, providerErrorMessage(e))
               .then(() => syncCapabilityStatus()).catch(() => {});
@@ -1268,9 +1386,10 @@ els.modelSelect.addEventListener('change', async () => {
     await saveLastProviderModel(els.providerSelect.value, currentModel);
   }
   lastContextStats = null;
+  lastTurnStats = null;
   syncContextOverrideFields();
   refreshContextUi();
-  if (els.contextDiagnosticOutput && !els.contextDiagnosticOutput.hidden) void renderContextDiagnostic();
+  if (els.contextDiagnosticOutput && !els.contextDiagnosticOutput.hidden) void renderContextDiagnostic(true);
   await syncCapabilityStatus();
   ensureCapabilityGate({ autoProbe: true }).then(() => syncCapabilityStatus()).catch(() => {});
   ui.setStatus(`Modelo: ${currentModel}`);
@@ -1310,6 +1429,8 @@ els.input.addEventListener('input', () => {
 // Refresh manual do contexto da pagina
 els.refreshBtn.addEventListener('click', async () => {
   if (isProcessing) return;
+  toolCache.invalidateTab(currentTabId);
+  contextPinned = false; // refresh manual volta a seguir a aba ativa
   await updateActiveTab();
   ui.setStatus('Atualizando contexto...');
   await refreshPageContext({ silent: false, force: true });
@@ -1318,12 +1439,13 @@ els.refreshBtn.addEventListener('click', async () => {
 // Indicador de pagina em tempo real (troca de aba/atualizacao de titulo/url).
 // Com auto refresh desligado o indicador segue a aba de contexto do agente.
 chrome.tabs.onActivated.addListener(async () => {
-  if (!autoRefreshEnabled) return;
+  if (!autoRefreshEnabled || contextPinned) return;
   const tab = await updateActiveTab();
   if (tab) scheduleAutoRefresh();
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url || changeInfo.status === 'loading' || changeInfo.status === 'complete') toolCache.invalidateTab(tabId);
   if (tabId !== currentTabId) return;
   if (changeInfo.url || changeInfo.status === 'loading') {
     if (pickerActive || selectedElements.length) {
@@ -1339,7 +1461,11 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  if (tabId === currentTabId) applyPickerState(false, []);
+  toolCache.invalidateTab(tabId);
+  if (tabId === currentTabId) {
+    applyPickerState(false, []);
+    if (contextPinned) { contextPinned = false; updateActiveTab(); }
+  }
 });
 
 // --- Tema / Navegacao / Scripts / Chats ---
@@ -1348,6 +1474,7 @@ initTheme(els.themeSelect).catch(() => {});
 initDropdowns();
 initScriptsView();
 initSkillsView();
+initQuickActions();
 initMcpView();
 initProvidersView({ onChange: () => handleProviderConfigChange() });
 
@@ -1391,7 +1518,10 @@ els.navProviders.addEventListener('click', () => {
   ui.switchScreen('providers');
   refreshProvidersView();
 });
-els.navConfig.addEventListener('click', () => ui.switchScreen('config'));
+els.navConfig.addEventListener('click', () => {
+  ui.switchScreen('config');
+  void renderQuickActionsConfig();
+});
 
 // --- Init ---
 

@@ -17,7 +17,7 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
   numerados, hover/tooltip, clicar de novo remove o item, lista na sidebar
   (remover/limpar/hover destaca) e acesso do
   agente por `get_selected_elements`/`selectedElements` para referenciar "elemento N"
-- **Navegacao por rail**: painel lateral fixo com telas Chat, Scripts, Skills, MCP, Provedores e Config
+- **Navegacao por rail**: painel lateral fixo com telas Chat, Scripts, Skills, MCP, Provedores e Config (agrupada em secoes recolhiveis)
 - **Multiplos chats**: historico de conversas com lista, busca, fixar, arquivar, duplicar,
   renomear, excluir, exportar/importar JSON e migracao do historico antigo; cada chat tem
   seu proprio contexto e o rail lembra a tela/conversa/script abertos
@@ -34,7 +34,18 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
   Config) e suporte a `GM_audio`/`window.onurlchange`
 - **Skills**: tela propria para criar/importar/editar/exportar skills (`SKILL.md` +
   arquivos de referencia); o agente recebe indice compacto no prompt e usa tools
-  `list_skills`/`read_skill`/`read_skill_file` + mutacoes confirmadas
+  `list_skills`/`read_skill`/`read_skill_file` + mutacoes confirmadas; skills com
+  `quickAction: true` no frontmatter viram quick actions
+- **Quick actions**: botao de acoes no composer abre um menu vertical acima dele com
+  "Selecionar elementos" (picker) e quick actions (Resumir pagina, Extrair links, Tirar
+  screenshot e skills marcadas); quick actions preenchem o input sem enviar;
+  ordem/visibilidade gerenciadas em Config
+- **Modo seguro**: com `ui:safeMode` ligado, `execute_script` que toca superficies
+  sensiveis (rede, cookie, storage, `chrome.*`, `eval`) exige confirmacao informada,
+  mesmo com execucao automatica liberada
+- **Cache de tool results**: leituras repetidas identicas (`get_page_context`,
+  `extract_text`, `extract_links`, `extract_table`, `get_selected_elements`) reutilizam
+  o resultado por 15s, por aba, sem persistencia
 - **MCP (cliente)**: tela propria para servidores MCP HTTP/SSE e stdio (via bridge local
   `node mcp/bridge.mjs --port 8765 --token <token>`, Node 22 sem dependencias); tools
   dinamicas `mcp__servidor__tool` com politica ask/allow/deny, resources/prompts e auditoria
@@ -87,7 +98,7 @@ Abra a tela **Provedores** no rail para configurar:
 O agente pode usar as seguintes ferramentas de pagina:
 
 - **get_page_context({selector?, include_html?, include_text?, interactive_limit?, max_chars?})**: Retorna URL, titulo, texto/interativos/scroll e elementos selecionados; HTML bruto e opcional (`include_html:true`) e limitado; `selector` foca um elemento/subarvore.
-- **execute_script({code, timeout_ms?})**: Executa JavaScript arbitrario na pagina (aguarda Promise, serializa objetos como JSON, timeout configuravel). Em paginas com CSP restritivo depende de `chrome.userScripts` (Chrome 138+: ative "Allow user scripts" em `chrome://extensions`); sem a API cai no eval local quando permitido.
+- **execute_script({code, timeout_ms?, target?})**: Executa JavaScript arbitrario na pagina (aguarda Promise, serializa objetos como JSON, timeout configuravel). `target` (seletor CSS) guarda um snapshot `outerHTML` (ate 200k) para o `undo_last_action`; sem `target` a acao nao e reversivel. Em paginas com CSP restritivo depende de `chrome.userScripts` (Chrome 138+: ative "Allow user scripts" em `chrome://extensions`); sem a API cai no eval local quando permitido.
 - **click({selector})**: Clica em um elemento validando visibilidade/habilitacao; rola para a viewport se preciso.
 - **type({selector, text, submit?, clear?})**: Digita em input/textarea/contenteditable, com limpeza/append e submit opcional.
 - **extract_text({selector?, max_chars?})**: Extrai texto visivel com limite.
@@ -100,6 +111,7 @@ O agente pode usar as seguintes ferramentas de pagina:
 - **select_option({selector, value?, label?})**: Seleciona opcao em `<select>` (pede confirmacao).
 - **extract_links({selector?, limit?})**: Extrai links (texto, href, selector).
 - **extract_table({selector})**: Extrai tabela HTML (headers + linhas).
+- **undo_last_action()**: Desfaz a ultima acao reversivel na pagina (type, select_option ou execute_script com target); click e script sem target nao sao reversiveis (pede confirmacao).
 
 O agente tambem tem tools de userscripts (`get_scripts` a `get_script_diff`, incluindo
 diff de update somente leitura antes de `apply_update`), skills, MCP e a tool

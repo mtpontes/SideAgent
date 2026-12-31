@@ -17,6 +17,8 @@ test('tools existentes mantem compatibilidade e ganharam parametros opcionais', 
   const exec = tool('execute_script').function.parameters;
   assert.deepEqual(exec.required, ['code']);
   assert.ok(exec.properties.timeout_ms);
+  assert.ok(exec.properties.target);
+  assert.match(tool('undo_last_action').function.description, /com target/);
   const type = tool('type').function.parameters;
   assert.ok(type.properties.clear);
   assert.ok(tool('screenshot').function.parameters.properties.format);

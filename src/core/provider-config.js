@@ -1,5 +1,6 @@
 // Configuracao pura de providers: validacao de baseURL, headers e segredos.
 import { LIMITS } from '../shared/constants.js';
+import { normalizeRateLimit } from './rate-limiter.js';
 
 export function isLocalHost(hostname) {
   const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
@@ -70,6 +71,7 @@ export function normalizeProviderConfig(def, raw = {}, sessionKey = '') {
     defaultModel: String(raw.defaultModel || defaults.defaultModel || ''),
     preset: String(raw.preset || defaults.preset || ''),
     timeoutMs: normalizeTimeout(raw.timeoutMs, defaults.timeoutMs || 30000),
+    rateLimit: normalizeRateLimit(raw.rateLimit, { local: checked.ok ? checked.local : Boolean(def?.local) }),
   };
 }
 

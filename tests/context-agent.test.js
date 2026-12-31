@@ -45,6 +45,8 @@ test('agent reduz orcamento e tenta de novo em CONTEXT_LENGTH_EXCEEDED', async (
   const sizes = [];
   const retries = [];
   const errors = [];
+  const providerErrors = [];
+  const iterations = [];
   const provider = {
     id: 'fake',
     async chat(messages) {
@@ -76,6 +78,8 @@ test('agent reduz orcamento e tenta de novo em CONTEXT_LENGTH_EXCEEDED', async (
     hooks: {
       onContextRetry: (info) => retries.push(info),
       onError: (text) => errors.push(text),
+      onProviderError: (e) => providerErrors.push(e),
+      onIteration: (n) => iterations.push(n),
     },
   });
   assert.equal(call, 2);
@@ -84,6 +88,9 @@ test('agent reduz orcamento e tenta de novo em CONTEXT_LENGTH_EXCEEDED', async (
   assert.equal(sizes[1] <= sizes[0], true);
   assert.equal(history.at(-1).content, 'depois do retry');
   assert.deepEqual(errors, []);
+  // retry nao gera erro de provider nem duplica a iteracao no card
+  assert.deepEqual(providerErrors, []);
+  assert.deepEqual(iterations, [1]);
 });
 
 test('agent mantem caminho antigo quando contextEnabled=false', async () => {

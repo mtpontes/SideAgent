@@ -48,7 +48,7 @@ export async function chat(config, def, messages, model, options = {}) {
   const url = joinUrl(config.baseUrl, '/v1/messages');
   const data = await providerFetchJson({
     url, method: 'POST', headers: anthropicHeaders(config), body, timeoutMs: config.timeoutMs,
-    label: def.label, secrets: [config.apiKey],
+    label: def.label, secrets: [config.apiKey], rateLimit: config.rateLimit,
   });
   return fromAnthropicResponse(data);
 }
