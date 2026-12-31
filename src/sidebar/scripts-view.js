@@ -3,7 +3,7 @@ import { parseUserscriptMeta } from '../core/userscript-meta.js';
 import { validateMatch } from '../core/userscript-match.js';
 import { chooseWorld, mapRunAt } from '../core/userscript-config.js';
 import { MSG } from '../shared/constants.js';
-import { els, confirmDialog, diffDialog } from './ui.js';
+import { els, confirmDialog, diffDialog, makeCardActivatable } from './ui.js';
 import { icon } from './icons.js';
 
 const state = {
@@ -218,7 +218,6 @@ function renderList() {
       },
     });
     const actions = el('div', { class: 'script-actions' },
-      el('button', { class: 'btn-secondary btn-small', onclick: () => openEditor(s.id) }, icon('edit'), 'Editar'),
       el('button', {
         class: 'btn-secondary btn-small',
         onclick: async () => {
@@ -297,6 +296,7 @@ function renderList() {
       ),
       actions,
     );
+    makeCardActivatable(card, () => { void openEditor(s.id); }, { label: `Editar script ${title}` });
     contentEl.appendChild(card);
   }
 }

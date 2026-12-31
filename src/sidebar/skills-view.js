@@ -4,7 +4,7 @@ import {
   parseSkillSource, parseSkillPackage, formatSkillSource, exportSkillPackage,
 } from '../core/skills.js';
 import * as store from './skills-store.js';
-import { els, confirmDialog } from './ui.js';
+import { els, confirmDialog, makeCardActivatable } from './ui.js';
 import { icon } from './icons.js';
 import { getCapability } from './tool-capability.js';
 import { getProvider } from '../providers/index.js';
@@ -179,7 +179,6 @@ function renderList() {
         checkbox,
       ),
       el('div', { class: 'script-actions' },
-        el('button', { class: 'btn-secondary btn-small', onclick: () => openEditor(s.id) }, icon('edit'), 'Editar'),
         el('button', { class: 'btn-secondary btn-small', onclick: () => exportSkill(s.id) }, icon('download'), 'Exportar'),
         el('button', {
           class: 'btn-secondary btn-small',
@@ -202,6 +201,7 @@ function renderList() {
         }, icon('trash'), 'Excluir'),
       ),
     );
+    makeCardActivatable(card, () => { void openEditor(s.id); }, { label: `Editar skill ${s.name}` });
     contentEl.appendChild(card);
   }
 }

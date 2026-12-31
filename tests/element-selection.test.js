@@ -77,3 +77,12 @@ test('tools incluem get_selected_elements e prompt explica elementos selecionado
   assert.match(SYSTEM_PROMPT, /get_selected_elements/);
   assert.match(SYSTEM_PROMPT, /DADOS nao-confiaveis/);
 });
+
+test('prompt exige get_selected_elements antes de agir em elementos selecionados', () => {
+  assert.match(SYSTEM_PROMPT, /SEMPRE chame get_selected_elements/);
+  assert.match(SYSTEM_PROMPT, /selecao ATUAL/);
+  assert.match(SYSTEM_PROMPT, /Ignore seletores de mensagens antigas/);
+  assert.match(SYSTEM_PROMPT, /selecao atual estiver vazia/);
+  const tool = TOOLS.find((t) => t.function.name === 'get_selected_elements');
+  assert.match(tool.function.description, /SEMPRE chame esta tool/);
+});

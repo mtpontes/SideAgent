@@ -1,6 +1,6 @@
 // Tela MCP: bridge local, servidores, policies de tools, resources/prompts e auditoria.
 import { MSG } from '../shared/constants.js';
-import { els, confirmDialog } from './ui.js';
+import { els, confirmDialog, makeCardActivatable } from './ui.js';
 import { icon } from './icons.js';
 import { getCapability } from './tool-capability.js';
 import { getProvider } from '../providers/index.js';
@@ -211,7 +211,6 @@ function renderList() {
       prompts.length ? el('div', { class: 'muted', text: `Prompts: ${prompts.map((p) => p.name).slice(0, 8).join(', ')}` }) : null,
     );
     const actions = el('div', { class: 'script-actions' },
-      el('button', { class: 'btn-secondary btn-small', onclick: () => openEditor(s.id) }, icon('edit'), 'Editar'),
       el('button', { class: 'btn-secondary btn-small', onclick: async () => {
         setBanner('Conectando...');
         render();
@@ -243,7 +242,7 @@ function renderList() {
       } }, icon('trash'), 'Excluir'),
     );
     const meta = [s.transport === 'stdio' ? `stdio: ${s.command || ''}` : s.url, s.transport];
-    contentEl.appendChild(el('div', { class: 'script-card' },
+    const card = el('div', { class: 'script-card' },
       el('div', { class: 'script-card-top' },
         el('div', { class: 'script-heading' },
           el('div', { class: 'script-title-row' },
@@ -257,7 +256,9 @@ function renderList() {
       ),
       details,
       actions,
-    ));
+    );
+    makeCardActivatable(card, () => { openEditor(s.id); }, { label: `Editar servidor ${s.name}` });
+    contentEl.appendChild(card);
   }
   if (state.audit.length) {
     const lines = state.audit.slice().reverse().map((a) => `${new Date(a.ts).toLocaleTimeString()} ${a.serverName || a.serverId || ''} ${a.tool || ''} ${a.decision || ''} ${a.ok ? 'ok' : 'erro'}${a.error ? ` - ${a.error}` : ''}`);

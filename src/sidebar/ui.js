@@ -1,5 +1,6 @@
 // Helpers de UI da sidebar (DOM direto, sem framework).
 import { parseMarkdown, parseInline } from '../core/markdown.js';
+import { icon } from './icons.js';
 
 export const els = {
   chat: document.getElementById('chat'),
@@ -20,6 +21,8 @@ export const els = {
   safeModeInput: document.getElementById('safe-mode'),
   actionsMenu: document.getElementById('actions-menu'),
   actionsMenuBtn: document.getElementById('actions-menu-btn'),
+  quickActionsBtn: document.getElementById('quick-actions-btn'),
+  quickActionsMenu: document.getElementById('quick-actions-menu'),
   elementPicker: document.getElementById('element-picker'),
   quickActionsConfig: document.getElementById('quick-actions-config'),
   devModeInput: document.getElementById('dev-mode'),
@@ -82,6 +85,81 @@ export const els = {
 
 let activeConfirm = null;
 
+// Fase 2 (acabamento interativo): copiar/regenerar/toast.
+let processing = false;
+let regenerateHandler = null;
+let toastTimer = null;
+
+export function setRegenerateHandler(fn) {
+  regenerateHandler = typeof fn === 'function' ? fn : null;
+  refreshRegenerateAction();
+}
+
+export function showToast(message) {
+  let root = document.getElementById('toast-root');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'toast-root';
+    root.className = 'toast-root';
+    root.setAttribute('aria-live', 'polite');
+    document.body.appendChild(root);
+  }
+  root.textContent = '';
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.textContent = String(message || '');
+  root.appendChild(toast);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { root.textContent = ''; }, 2400);
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* negado ou indisponivel: cai no fallback */ }
+  try {
+    // ponytail: fallback para contextos sem navigator.clipboard (ou permissao negada)
+    const ta = document.createElement('textarea');
+    ta.value = String(text || '');
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function refreshRegenerateAction() {
+  const chat = els.chat;
+  if (!chat) return;
+  for (const btn of chat.querySelectorAll('[data-action="regenerate"]')) btn.remove();
+  // ponytail: um .script-offer pode vir depois da ultima mensagem; o botao
+  // regenerar vai na ultima .message direta, nao em lastElementChild
+  const messages = chat.querySelectorAll(':scope > .message');
+  const last = messages[messages.length - 1];
+  if (!last || !last.classList.contains('message') || !last.classList.contains('agent')) return;
+  const actions = last.querySelector('.message-actions');
+  if (!actions) return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'msg-action-btn';
+  btn.dataset.action = 'regenerate';
+  btn.title = 'Regenerar';
+  btn.setAttribute('aria-label', 'Regenerar');
+  btn.disabled = processing || !regenerateHandler;
+  btn.appendChild(icon('rotateCcw'));
+  btn.addEventListener('click', () => { regenerateHandler?.(); });
+  actions.appendChild(btn);
+}
+
 function appendInline(parent, text) {
   for (const token of parseInline(text)) {
     if (token.type === 'code') {
@@ -102,12 +180,33 @@ function appendInline(parent, text) {
 function renderAgentContent(container, content) {
   for (const block of parseMarkdown(content)) {
     if (block.type === 'code') {
+      const wrap = document.createElement('div');
+      wrap.className = 'md-code-wrap';
+      const head = document.createElement('div');
+      head.className = 'md-code-head';
+      const lang = document.createElement('span');
+      lang.textContent = block.lang || 'codigo';
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'md-code-copy';
+      copyBtn.title = 'Copiar codigo';
+      copyBtn.setAttribute('aria-label', 'Copiar codigo');
+      copyBtn.appendChild(icon('copy'));
+      const copyLabel = document.createElement('span');
+      copyLabel.textContent = 'Copiar';
+      copyBtn.appendChild(copyLabel);
+      copyBtn.addEventListener('click', async () => {
+        const ok = await copyText(block.code);
+        showToast(ok ? 'Copiado' : 'Nao foi possivel copiar');
+      });
+      head.append(lang, copyBtn);
       const pre = document.createElement('pre');
       pre.className = 'md-code';
       const code = document.createElement('code');
       code.textContent = block.code;
       pre.appendChild(code);
-      container.appendChild(pre);
+      wrap.append(head, pre);
+      container.appendChild(wrap);
     } else {
       const div = document.createElement('div');
       div.className = 'md-text';
@@ -119,6 +218,80 @@ function renderAgentContent(container, content) {
 
 export function clearChat() {
   els.chat.innerHTML = '';
+}
+
+export function scrollChatToBottom() {
+  if (!els.chat) return;
+  els.chat.scrollTop = els.chat.scrollHeight;
+}
+
+export function clearScriptOffer() {
+  for (const el of els.chat.querySelectorAll('.script-offer')) el.remove();
+}
+
+const CARD_INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, label, details, summary, [contenteditable="true"]';
+
+// Torna um card de lista clicavel em qualquer area nao interativa (como o chat card).
+export function makeCardActivatable(card, onActivate, { label = '' } = {}) {
+  if (!card || typeof onActivate !== 'function') return card;
+  card.classList.add('is-clickable');
+  card.setAttribute('role', 'button');
+  card.setAttribute('tabindex', '0');
+  if (label) card.setAttribute('aria-label', label);
+  card.addEventListener('click', (e) => {
+    const interactive = e.target?.closest?.(CARD_INTERACTIVE_SELECTOR);
+    if (interactive && interactive !== card) return;
+    const selection = typeof window.getSelection === 'function' ? window.getSelection() : null;
+    if (selection && String(selection).trim() && selection.anchorNode && card.contains(selection.anchorNode)) return;
+    onActivate();
+  });
+  card.addEventListener('keydown', (e) => {
+    if (e.target !== card) return;
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    onActivate();
+  });
+  return card;
+}
+
+export function addScriptOffer({ name = '', match = '', onCreate, onDismiss } = {}) {
+  clearScriptOffer();
+  const card = document.createElement('div');
+  card.className = 'script-offer';
+  card.setAttribute('role', 'group');
+  card.setAttribute('aria-label', 'Transformar em script permanente');
+
+  const title = document.createElement('div');
+  title.className = 'script-offer-title';
+  title.textContent = 'Transformar em script permanente?';
+
+  const desc = document.createElement('div');
+  desc.className = 'script-offer-desc';
+  desc.textContent = `Salvar "${name}" como userscript permanente (${match}).`;
+
+  const actions = document.createElement('div');
+  actions.className = 'script-offer-actions';
+
+  const createBtn = document.createElement('button');
+  createBtn.type = 'button';
+  createBtn.className = 'btn-primary btn-small';
+  createBtn.textContent = 'Criar script permanente';
+  createBtn.addEventListener('click', () => onCreate?.());
+
+  const dismissBtn = document.createElement('button');
+  dismissBtn.type = 'button';
+  dismissBtn.className = 'btn-ghost btn-small';
+  dismissBtn.textContent = 'Agora nao';
+  dismissBtn.addEventListener('click', () => {
+    clearScriptOffer();
+    onDismiss?.();
+  });
+
+  actions.append(createBtn, dismissBtn);
+  card.append(title, desc, actions);
+  els.chat.appendChild(card);
+  els.chat.scrollTop = els.chat.scrollHeight;
+  return card;
 }
 
 export function addMessage(role, content, extra) {
@@ -135,8 +308,28 @@ export function addMessage(role, content, extra) {
     div.appendChild(img);
   }
 
+  if (role === 'agent' && String(content || '').trim()) {
+    const actions = document.createElement('div');
+    actions.className = 'message-actions';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'msg-action-btn';
+    copyBtn.dataset.action = 'copy-message';
+    copyBtn.title = 'Copiar mensagem';
+    copyBtn.setAttribute('aria-label', 'Copiar mensagem');
+    copyBtn.appendChild(icon('copy'));
+    copyBtn.addEventListener('click', async () => {
+      const ok = await copyText(content);
+      showToast(ok ? 'Copiado' : 'Nao foi possivel copiar');
+    });
+    actions.appendChild(copyBtn);
+    div.appendChild(actions);
+  }
+
   els.chat.appendChild(div);
   els.chat.scrollTop = els.chat.scrollHeight;
+  // o botao regenerar so existe na ultima mensagem; qualquer nova mensagem o remove
+  refreshRegenerateAction();
 }
 
 // Fase 13.3: trilha de atividade — card colapsavel (fechado por padrao),
@@ -161,6 +354,8 @@ export function addActivityEntry(text) {
   li.textContent = text;
   list.appendChild(li);
   els.chat.scrollTop = els.chat.scrollHeight;
+  // entrada de atividade apos a ultima mensagem remove o botao regenerar dela
+  refreshRegenerateAction();
 }
 
 export function setStatus(text) {
@@ -180,6 +375,10 @@ export function setProcessing(val) {
   els.sendBtn.title = val ? 'Parar' : 'Enviar';
   els.sendBtn.setAttribute('aria-label', val ? 'Parar' : 'Enviar');
   els.sendBtn.classList.toggle('btn-send-stop', Boolean(val));
+  processing = Boolean(val);
+  for (const btn of els.chat.querySelectorAll('[data-action="regenerate"]')) {
+    btn.disabled = processing || !regenerateHandler;
+  }
 }
 
 export function populateProviders(providers) {

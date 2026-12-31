@@ -36,10 +36,19 @@ Extensao Chrome que permite interagir com um agente de IA via Sidebar e manipula
   arquivos de referencia); o agente recebe indice compacto no prompt e usa tools
   `list_skills`/`read_skill`/`read_skill_file` + mutacoes confirmadas; skills com
   `quickAction: true` no frontmatter viram quick actions
-- **Quick actions**: botao de acoes no composer abre um menu vertical acima dele com
-  "Selecionar elementos" (picker) e quick actions (Resumir pagina, Extrair links, Tirar
-  screenshot e skills marcadas); quick actions preenchem o input sem enviar;
-  ordem/visibilidade gerenciadas em Config
+- **Quick actions**: a bolinha de brilhos acima do botao enviar abre um popover com
+  "Selecionar elementos"/"Parar selecao" (picker) e quick actions (Resumir pagina, Extrair
+  links, Tirar screenshot e skills marcadas); tambem acessiveis pelo menu `+`; quick
+  actions preenchem o input sem enviar; ordem/visibilidade gerenciadas em Config
+- **Acoes nas mensagens**: respostas do agente tem botao de copiar; a ultima resposta
+  pode ser regenerada (remove o ultimo turno e reenvia o mesmo pedido ao modelo); blocos
+  de codigo tem cabecalho com botao Copiar; feedback via toast
+- **Script permanente a partir de execute_script**: apos uma mudanca temporaria
+  bem-sucedida o chat mostra o card "Transformar em script permanente?" (Criar script
+  permanente / Agora nao); o userscript e gerado com metadata da pagina atual (@name do
+  titulo, @match da URL, @version 1.0.0) e instalado via confirmacao; a oferta fica
+  pendente entre turnos ate o usuario decidir e e suprimida quando o turno ja
+  cria/atualiza um userscript
 - **Modo seguro**: com `ui:safeMode` ligado, `execute_script` que toca superficies
   sensiveis (rede, cookie, storage, `chrome.*`, `eval`) exige confirmacao informada,
   mesmo com execucao automatica liberada

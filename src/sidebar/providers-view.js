@@ -1,7 +1,7 @@
 // Tela Provedores: catalogo local-first, configuracao, credenciais e teste de conexao.
 import { PROVIDERS, getProvider, listProviders, getProviderConfig, saveProviderConfig, removeProviderKey, resetProviderConfig } from '../providers/index.js';
 import { validateProviderBaseUrl, normalizeProviderHeaders, maskSecret } from '../core/provider-config.js';
-import { els } from './ui.js';
+import { els, makeCardActivatable } from './ui.js';
 import { icon } from './icons.js';
 
 const state = {
@@ -118,7 +118,6 @@ function renderList() {
     if (config.defaultModel) metaParts.push(`modelo padrao: ${config.defaultModel}`);
     if (def.activePreset?.label) metaParts.push(`preset: ${def.activePreset.label}`);
     const actions = el('div', { class: 'script-actions' },
-      el('button', { class: 'btn-secondary btn-small', onclick: () => openEditor(def.id) }, icon('edit'), 'Configurar'),
       el('button', { class: 'btn-secondary btn-small', onclick: async () => {
         const res = await checkStatus(def.id);
         if (!res.ok) setBanner(`${def.label}: ${res.error || 'falha'}`, true);
@@ -146,6 +145,7 @@ function renderList() {
       ),
       actions,
     );
+    makeCardActivatable(card, () => openEditor(def.id), { label: `Configurar ${def.label}` });
     contentEl.appendChild(card);
   }
 }

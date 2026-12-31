@@ -48,7 +48,9 @@ src/
   sidebar/
     sidebar.html / sidebar.css UI do side panel
     main.js                    entry: estado, eventos, init, orquestracao
-    ui.js                      refs DOM + render (mensagens, status, selects, modal)
+    ui.js                      refs DOM + render (mensagens, acoes copiar/regenerar,
+                               code block com copiar, toast, status, selects, modal,
+                               oferta de script permanente addScriptOffer/clearScriptOffer)
     chats-view.js              lista/historico de chats e cabecalho da conversa
     elements-view.js           barra/lista de elementos selecionados (picker)
     context-config.js          flag ui:contextBudget e overrides context:modelOverrides
@@ -80,7 +82,8 @@ tests/
 - `providers/*` - cada provider expoe o mesmo contrato; o registry centraliza selecao e
   ordem no dropdown (primeiro = default = Basalt).
 - `sidebar/main.js` - cria listeners, mantem estado da conversa, chama `runAgentLoop`,
-  salva/restaura histórico e contexto inicial da aba.
+  salva/restaura histórico e contexto inicial da aba; `regenerateLastTurn` remove o
+  ultimo turno (preservando mensagens system de contexto) e reusa `processUserMessage`.
 - `sidebar/agent.js` - loop de tool calls com hooks (`onToolCall`, `onAssistant`,
   `onError`, `onStatus`), guard de loop repetido, teto de iteracoes, truncamento e
   cancelamento. Nao conhece DOM, chrome nem provider concreto.
@@ -122,6 +125,10 @@ sidebar/main.js
        -> repete ate resposta final, teto, loop repetido ou cancelamento
   -> salva chat ativo, ui.setProcessing(false), chatsView.setBusy(false)
 ```
+
+Regenerar: `regenerateLastTurn` corta a historia a partir do ultimo user (mantendo
+mensagens system de contexto), re-renderiza o chat e chama `processUserMessage` com o
+mesmo texto.
 
 ### execute_script
 
@@ -434,6 +441,15 @@ cota em memoria por label (`getRateLimitInfo`/`clearRateLimitInfo` em
 `src/providers/http.js`) exposta em `provider.getRateLimitInfo()` e indicador
 compacto `#rate-limit-info` (`formatRateLimitInfo` em `src/core/rate-limiter.js`
 trunca reset longo no label e guarda o texto completo no `title`).
+
+Ajustes de 2026-12-31: oferta de script permanente — `src/core/userscript-draft.js`
+gera metadata derivada de titulo/URL + codigo verbatim; `main.js` captura o ultimo
+`execute_script` bem-sucedido do turno no wrapper de `executeTool`, suprime/limpa a
+oferta quando `create_script`/`update_script`/`apply_update` concluem com sucesso e
+mantem `activeScriptOffer` entre turnos (re-render no fim do turno), instalando via
+`US_CMD install`; `SYSTEM_PROMPT` orienta o agente a nao persistir na mesma resposta
+de um `execute_script` temporario. Quick actions: bolinha `.quick-fab` + item picker
+no menu + `#context-meter` dentro de `.quick-actions-row`.
 
 Status (2026-12-29): etapas 1-4 implementadas. Modulos reais: `src/core/userscript-*`,
 `src/core/gm-shim.js`, `src/background/userscripts/{store,values,registry,bridge,commands,installer,update,xhr,downloads,notifications,offscreen}.js`,
