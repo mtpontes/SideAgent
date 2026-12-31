@@ -102,7 +102,8 @@ Abra a tela **Provedores** no rail para configurar:
   (`chrome.storage.session`) desmarcando "Salvar chave neste navegador"; botao para remover.
 - BaseURL remota exige HTTPS; HTTP e permitido para localhost/LAN privada com aviso.
 
-## Tools disponiveis
+<details>
+  <summary><h2>Tools disponiveis</h2></summary>
 
 O agente pode usar as seguintes ferramentas de pagina:
 
@@ -126,7 +127,10 @@ O agente tambem tem tools de userscripts (`get_scripts` a `get_script_diff`, inc
 diff de update somente leitura antes de `apply_update`), skills, MCP e a tool
 `get_selected_elements` integrada ao picker.
 
-## Exemplos de uso
+</details>
+
+<details>
+  <summary><h2>Exemplos de uso</h2></summary>
 
 ### "Muda a cor de fundo do site para azul"
 
@@ -149,13 +153,27 @@ click({selector: 'button[type="submit"]'})
 Array.from(document.querySelectorAll('a')).map(a => a.href).join('\n')
 ```
 
-## Testes
+</details>
+
+<details>
+  <summary><h2>Desenvolvimento</h2></summary>
+
+Nenhuma build step - vanilla JS puro com ES modules nativos. Edite os arquivos e
+recarregue a extensao no Chrome. Detalhes de arquitetura e regras para novas features
+estao em `ARCHITECTURE.md`.
+
+Hot reload (opcional): ative "Modo dev" nas Configuracoes para mostrar o botao
+"Recarregar extensao", ou rode `npm run dev:reload` com o Chrome aberto em
+`--remote-debugging-port=9222` para recarregar automaticamente ao editar `src/` ou
+`manifest.json` (via CDP, sem nova permissao no manifest).
+
+### Testes
 
 `npm test` roda os testes unitarios com `node --test` (Node 22, sem dependencias).
 Para verificar manualmente se o Basalt esta acessivel:
 `curl http://127.0.0.1:8090/v1/models`.
 
-## Estrutura
+### Estrutura
 
 - `manifest.json` - Manifesto da extensao (Manifest V3)
 - `src/styles/` - Design system: `tokens.css` (tokens/temas `default` e
@@ -179,18 +197,75 @@ Para verificar manualmente se o Basalt esta acessivel:
 - `tests/` - Testes unitarios (`node --test`)
 - `ARCHITECTURE.md` - Definicao de arquitetura e regras para novas features
 
-## Desenvolvimento
+### Desafios superados
 
-Nenhuma build step - vanilla JS puro com ES modules nativos. Edite os arquivos e
-recarregue a extensao no Chrome. Detalhes de arquitetura e regras para novas features
-estao em `ARCHITECTURE.md`.
+Detalhes chatos que apareceram no caminho e como foram resolvidos:
 
-Hot reload (opcional): ative "Modo dev" nas Configuracoes para mostrar o botao
-"Recarregar extensao", ou rode `npm run dev:reload` com o Chrome aberto em
-`--remote-debugging-port=9222` para recarregar automaticamente ao editar `src/` ou
-`manifest.json` (via CDP, sem nova permissao no manifest).
+#### CSP da pagina bloqueava `eval`
 
-## Permissões do manifest
+Paginas com Content-Security-Policy restritiva (GitHub, Google, etc.) bloqueiam
+`eval`, entao o `execute_script` falhava nos sites mais importantes. Solucao:
+executar o codigo no mundo `USER_SCRIPT` via `chrome.userScripts` (Chrome 135+),
+que e isento do CSP da pagina. O service worker configura esse mundo com
+`unsafe-eval` via `configureWorld` (so no mundo isolado, nunca na pagina).
+Aviso: no Chrome 138+ existe um toggle manual "Permitir user scripts" (Allow
+user scripts) na pagina de detalhes da extensao em `chrome://extensions` -
+sem ele a API fica `undefined`. Nesse caso o codigo cai no eval local e o erro
+retorna um motivo explicito dizendo para ativar o toggle, em vez de o usuario
+ver só a mensagem crua do CSP.
+
+#### "Receiving end does not exist" apos recarregar a aba
+
+O content script morre quando a aba recarrega, e a primeira tool call seguinte
+falhava com erro fatal de mensagem. Solucao: a sidebar re-injeta o `content.js`
+antes de CADA chamada (`sendToPage`), e o content script tem um guard
+(`window.__aiSidebarInjected`) para nao registrar o listener duas vezes.
+A conexao se restabelece sozinha.
+
+#### Historico de conversa nao sobrevivia a recarga
+
+Fechar a sidebar ou recarregar a extensao apagava o chat. Solucao: persistencia
+em `chrome.storage.local` (`chat:index` + `chat:<id>`, ultimas 100 mensagens por chat),
+salvando ja na entrada de cada mensagem do usuario. Detalhe chato: se a extensao
+recarregar no MEIO do loop de tool calls, o historico salvo fica parcial (tool_use sem
+tool_result correspondente) e os providers rejeitam a requisicao. Por isso a
+restauracao remove mensagens orfas (assistant com tool_calls e tool results sem par).
+O formato antigo de chave unica `chatHistory` e migrado automaticamente para um chat
+"Conversa" na primeira abertura.
+
+#### API Anthropic exige tool_results agrupados
+
+O formato Anthropic proibe mensagens `tool` isoladas: todos os tool_results de
+um turno devem estar num unico user message com blocos `tool_result`. O
+`toAnthropicMessages` (`src/core/anthropic.js`) agrupa mensagens tool consecutivas antes do
+envio, e converte a resposta (ignorando blocos de thinking).
+
+#### Modelo travando em loop
+
+Modelos pequenos as vezes repetem o mesmo batch de tool calls infinitamente.
+Guard em `src/sidebar/agent.js`: se a assinatura do batch (nomes + argumentos)
+repetir a anterior, o loop para com mensagem pedindo para reformular o pedido.
+Alem disso ha teto de 50 iteracoes; o botao de enviar vira PARAR enquanto o
+agente roda.
+
+#### Contexto explodindo
+
+`get_page_context` em paginas complexas gerava 50k+ tokens e estourava o
+contexto do modelo. Solucao em duas camadas: o content script limita o que
+coleta (HTML 15k chars, texto 5k, max 80 elementos interativos, extract_text
+8k), e a sidebar trunca cada tool result em 3000 chars antes de entrar no
+historico.
+
+#### Digitar em sites React/Vue
+
+`input.value = texto` nao dispara os eventos que frameworks escutam, e o campo
+ficava vazio para a pagina. Solucao: usar o setter nativo do prototype do input
+e disparar eventos `input` e `change` manualmente (trick do React).
+
+</details>
+
+<details>
+  <summary><h2>Permissões do manifest</h2></summary>
 
 - `activeTab`, `tabs` - identificar e consultar a aba ativa
 - `scripting` - injetar o content script sob demanda (`chrome.scripting.executeScript`)
@@ -205,7 +280,10 @@ Hot reload (opcional): ative "Modo dev" nas Configuracoes para mostrar o botao
 - `host_permissions`: `<all_urls>` para manipular qualquer site, mais
   `http://localhost:11434/*` (Ollama) e `http://127.0.0.1:8090/*` (Basalt) para as chamadas de API
 
-## Configuração dos providers
+</details>
+
+<details>
+  <summary><h2>Configuração dos providers</h2></summary>
 
 ### Ollama
 
@@ -222,70 +300,7 @@ Hot reload (opcional): ative "Modo dev" nas Configuracoes para mostrar o botao
 - Health check via `GET /v1/models`; chat via `POST /v1/messages` com `max_tokens: 4096`
 - As mensagens do historico (formato OpenAI) sao convertidas para o formato Anthropic antes do envio
 
-## Desafios superados
-
-Detalhes chatos que apareceram no caminho e como foram resolvidos:
-
-### CSP da pagina bloqueava `eval`
-
-Paginas com Content-Security-Policy restritiva (GitHub, Google, etc.) bloqueiam
-`eval`, entao o `execute_script` falhava nos sites mais importantes. Solucao:
-executar o codigo no mundo `USER_SCRIPT` via `chrome.userScripts` (Chrome 135+),
-que e isento do CSP da pagina. O service worker configura esse mundo com
-`unsafe-eval` via `configureWorld` (so no mundo isolado, nunca na pagina).
-Aviso: no Chrome 138+ existe um toggle manual "Permitir user scripts" (Allow
-user scripts) na pagina de detalhes da extensao em `chrome://extensions` -
-sem ele a API fica `undefined`. Nesse caso o codigo cai no eval local e o erro
-retorna um motivo explicito dizendo para ativar o toggle, em vez de o usuario
-ver só a mensagem crua do CSP.
-
-### "Receiving end does not exist" apos recarregar a aba
-
-O content script morre quando a aba recarrega, e a primeira tool call seguinte
-falhava com erro fatal de mensagem. Solucao: a sidebar re-injeta o `content.js`
-antes de CADA chamada (`sendToPage`), e o content script tem um guard
-(`window.__aiSidebarInjected`) para nao registrar o listener duas vezes.
-A conexao se restabelece sozinha.
-
-### Historico de conversa nao sobrevivia a recarga
-
-Fechar a sidebar ou recarregar a extensao apagava o chat. Solucao: persistencia
-em `chrome.storage.local` (`chat:index` + `chat:<id>`, ultimas 100 mensagens por chat),
-salvando ja na entrada de cada mensagem do usuario. Detalhe chato: se a extensao
-recarregar no MEIO do loop de tool calls, o historico salvo fica parcial (tool_use sem
-tool_result correspondente) e os providers rejeitam a requisicao. Por isso a
-restauracao remove mensagens orfas (assistant com tool_calls e tool results sem par).
-O formato antigo de chave unica `chatHistory` e migrado automaticamente para um chat
-"Conversa" na primeira abertura.
-
-### API Anthropic exige tool_results agrupados
-
-O formato Anthropic proibe mensagens `tool` isoladas: todos os tool_results de
-um turno devem estar num unico user message com blocos `tool_result`. O
-`toAnthropicMessages` (`src/core/anthropic.js`) agrupa mensagens tool consecutivas antes do
-envio, e converte a resposta (ignorando blocos de thinking).
-
-### Modelo travando em loop
-
-Modelos pequenos as vezes repetem o mesmo batch de tool calls infinitamente.
-Guard em `src/sidebar/agent.js`: se a assinatura do batch (nomes + argumentos)
-repetir a anterior, o loop para com mensagem pedindo para reformular o pedido.
-Alem disso ha teto de 50 iteracoes; o botao de enviar vira PARAR enquanto o
-agente roda.
-
-### Contexto explodindo
-
-`get_page_context` em paginas complexas gerava 50k+ tokens e estourava o
-contexto do modelo. Solucao em duas camadas: o content script limita o que
-coleta (HTML 15k chars, texto 5k, max 80 elementos interativos, extract_text
-8k), e a sidebar trunca cada tool result em 3000 chars antes de entrar no
-historico.
-
-### Digitar em sites React/Vue
-
-`input.value = texto` nao dispara os eventos que frameworks escutam, e o campo
-ficava vazio para a pagina. Solucao: usar o setter nativo do prototype do input
-e disparar eventos `input` e `change` manualmente (trick do React).
+</details>
 
 ## Notas
 
