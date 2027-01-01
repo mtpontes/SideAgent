@@ -4,6 +4,7 @@ import * as store from './store.js';
 import { reconcile, getRegistryStatus, isUserScriptsAvailable } from './registry.js';
 import { installScript, saveScriptSource, fetchSourceFromUrl } from './installer.js';
 import { checkForUpdate, applyUpdate, checkAllUpdates, getScriptDiff } from './update.js';
+import { previewBackup, importBackup, exportBackup, exportScript } from './backup.js';
 import { listMenuCommands, invokeMenuCommand, getLogs } from './bridge.js';
 
 function decodedValues(rawValues) {
@@ -114,6 +115,26 @@ async function dispatch(msg) {
       const enabled = Boolean(msg.enabled);
       await chrome.storage.local.set({ 'us:autoIntercept': enabled });
       return { ok: true, enabled };
+    }
+    case 'backupPreview': {
+      const res = await previewBackup({ dataBase64: msg.dataBase64, fileName: msg.fileName });
+      return { ok: true, ...res };
+    }
+    case 'backupImport': {
+      const res = await importBackup({
+        dataBase64: msg.dataBase64,
+        fileName: msg.fileName,
+        policy: msg.policy,
+      });
+      return { ok: true, ...res };
+    }
+    case 'backupExport': {
+      const res = await exportBackup();
+      return { ok: true, ...res };
+    }
+    case 'exportScript': {
+      const res = await exportScript({ id: String(msg.id) });
+      return { ok: true, ...res };
     }
     default:
       return { ok: false, error: `Acao desconhecida: ${action}` };
