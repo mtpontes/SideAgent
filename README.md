@@ -312,6 +312,36 @@ e disparar eventos `input` e `change` manualmente (trick do React).
 
 </details>
 
+## Problemas conhecidos
+
+<details>
+  <summary><h3>API local no Brave (opcional)</h3></summary>
+
+Esta secao so e necessaria para quem usa o **Brave** e precisa que uma pagina ou userscript
+(por exemplo, Tampermonkey) chame uma API local em `http://localhost:<porta>` ou
+`http://127.0.0.1:<porta>`. No Chrome isso normalmente nao e necessario; quem nao chama API
+local pode ignorar.
+
+O Shields do Brave bloqueia por padrao requisicoes de sites para `localhost` e
+`127.0.0.1`. O sintoma costuma ser `net::ERR_BLOCKED_BY_CLIENT` no console ou
+`TypeError: Failed to fetch`, sem status HTTP. Para liberar apenas o dominio onde o script
+roda, abra `brave://settings/shields/filters` e adicione em "Criar filtros personalizados"
+(ou equivalente) uma linha para cada host local usado, com `$domain=` apontando para o site
+de origem:
+
+```text
+@@||localhost^$domain=seu-site.com
+@@||127.0.0.1^$domain=seu-site.com
+```
+
+Salve e recarregue a pagina. Se o script roda em `https://app.exemplo.com`, use
+`$domain=app.exemplo.com` ou `$domain=exemplo.com`. A regra cobre todas as portas do host
+local; troque `localhost`/`127.0.0.1` apenas se a API estiver em outro endereco local. Nao
+e preciso alterar o script nem desligar o Shields inteiro: a excecao libera somente o
+dominio informado.
+
+</details>
+
 ## Notas
 
 - A extensao precisa de permissao para todas as URLs (`<all_urls>`) para funcionar em qualquer site
