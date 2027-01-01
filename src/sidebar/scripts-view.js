@@ -1,5 +1,6 @@
 // Aba Scripts: lista/instalacao/editor/menus e confirmacoes de alto risco.
 import { parseUserscriptMeta } from '../core/userscript-meta.js';
+import { BACKUP_LIMITS } from '../core/userscript-backup.js';
 import { validateMatch } from '../core/userscript-match.js';
 import { chooseWorld, mapRunAt } from '../core/userscript-config.js';
 import { MSG } from '../shared/constants.js';
@@ -19,6 +20,8 @@ const state = {
   installUrl: null,
   menuCommands: [],
   tabId: null,
+  backup: null,
+  backupPolicy: 'skip',
 };
 
 let root;
@@ -149,7 +152,132 @@ function render() {
     renderEditor();
   } else if (state.mode === 'install') {
     renderInstall();
+  } else if (state.mode === 'backup') {
+    renderBackup();
   }
+}
+
+function bytesToBase64Ui(bytes) {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function base64ToBytesUi(b64) {
+  const bin = atob(String(b64 || ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function downloadBlob(fileName, blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function pickBackupFile() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.zip,.json,.txt';
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    input.remove();
+    if (!file) return;
+    if (file.size > BACKUP_LIMITS.MAX_BACKUP_BYTES) {
+      setBanner('Backup excede o limite de 10 MB', true);
+      render();
+      return;
+    }
+    try {
+      const buf = await file.arrayBuffer();
+      const dataBase64 = bytesToBase64Ui(new Uint8Array(buf));
+      setBanner('Lendo backup do Tampermonkey...');
+      render();
+      const res = await usCmd('backupPreview', { dataBase64, fileName: file.name });
+      state.backup = { dataBase64, fileName: file.name, preview: res };
+      state.backupPolicy = 'skip';
+      state.mode = 'backup';
+      setBanner('');
+    } catch (e) {
+      setBanner(String(e.message || e), true);
+    }
+    render();
+  });
+  input.click();
+}
+
+function renderBackup() {
+  if (!state.backup) { state.mode = 'list'; renderList(); return; }
+  const { fileName, preview } = state.backup;
+  const scripts = preview.scripts || [];
+  const skipped = preview.skipped || [];
+  const counts = preview.counts || {};
+  const policySelect = el('select', {
+    class: 'text-input',
+    'aria-label': 'Conflitos',
+    onchange: (e) => { state.backupPolicy = e.target.value; },
+  },
+    el('option', { value: 'skip' }, 'Pular scripts ja instalados'),
+    el('option', { value: 'overwrite' }, 'Sobrescrever existentes'),
+    el('option', { value: 'copy' }, 'Importar como copia'),
+  );
+  policySelect.value = state.backupPolicy;
+  const lines = [
+    `Formato: ${preview.format || '?'} | Scripts: ${scripts.length} | Conflitos: ${counts.conflicts ?? 0} | Ignorados: ${skipped.length}`,
+  ];
+  for (const s of scripts) {
+    lines.push(`- ${s.name}${s.version ? ` v${s.version}` : ''} | ${s.enabled ? 'habilitado' : 'desabilitado'} | ${s.valuesCount ?? 0} valores | ${s.conflict ? '[conflito]' : '[novo]'}`);
+    for (const w of s.warnings || []) lines.push(`  aviso: ${w}`);
+  }
+  for (const item of skipped) lines.push(`- ignorado: ${item.name} - ${item.reason}`);
+  const doImport = async () => {
+    if (!scripts.length) {
+      setBanner('Nenhum script valido para importar.', true);
+      render();
+      return;
+    }
+    const policyLabel = { skip: 'pular conflitos', overwrite: 'sobrescrever existentes', copy: 'importar como copia' }[state.backupPolicy];
+    const ok = await confirmDialog({
+      title: 'Importar backup do Tampermonkey',
+      message: `Importar ${scripts.length} scripts? Politica de conflitos: ${policyLabel}. Os scripts executarao codigo arbitrario nas paginas em que casam.`,
+      confirmText: 'Importar',
+    });
+    if (!ok) return;
+    try {
+      const res = await usCmd('backupImport', { dataBase64: state.backup.dataBase64, fileName, policy: state.backupPolicy });
+      setBanner(`Importados: ${res.imported} novos, ${res.updated} atualizados, ${res.copied} copias, ${res.skipped?.length ?? 0} ignorados.`);
+      await loadScripts();
+      await loadMenuCommands();
+      state.backup = null;
+      state.mode = 'list';
+    } catch (e) {
+      setBanner(String(e.message || e), true);
+    }
+    render();
+  };
+  contentEl.append(
+    el('div', { class: 'scripts-toolbar' },
+      el('button', { class: 'btn-ghost btn-small', onclick: () => { state.backup = null; state.mode = 'list'; setBanner(''); render(); } }, icon('arrowLeft'), 'Voltar'),
+      el('span', { class: 'flex-spacer' }),
+      policySelect,
+      el('button', { class: 'btn-primary btn-small', onclick: doImport }, icon('check'), 'Importar'),
+    ),
+    el('div', { class: 'script-card' },
+      el('div', { class: 'section-title', text: `Backup: ${fileName}` }),
+      el('pre', { class: 'preview-box', text: lines.join('\n') }),
+    ),
+  );
 }
 
 function renderMenuCommands() {
@@ -374,6 +502,19 @@ function renderEditor() {
     el('div', { class: 'scripts-toolbar' },
       el('button', { class: 'btn-ghost btn-small', onclick: () => { state.mode = 'list'; setBanner(''); render(); } }, icon('arrowLeft'), 'Voltar'),
       el('span', { class: 'flex-spacer' }),
+      el('button', {
+        class: 'btn-secondary btn-small',
+        onclick: async () => {
+          try {
+            const res = await usCmd('exportScript', { id: record.id });
+            downloadBlob(res.fileName, new Blob([res.source], { type: 'text/javascript' }));
+            setBanner('Script exportado.');
+          } catch (e) {
+            setBanner(String(e.message || e), true);
+          }
+          render();
+        },
+      }, icon('download'), 'Exportar .user.js'),
       el('button', { class: 'btn-primary btn-small', onclick: save }, icon('save'), 'Salvar'),
     ),
     el('div', { class: 'script-card' },
@@ -517,6 +658,20 @@ export function initScriptsView() {
   root.innerHTML = '';
   toolbar = el('div', { class: 'scripts-toolbar' },
     el('button', { class: 'btn-primary', onclick: openInstall }, icon('plus'), 'Criar'),
+    el('button', { class: 'btn-secondary', onclick: pickBackupFile }, icon('upload'), 'Importar backup'),
+    el('button', {
+      class: 'btn-secondary',
+      onclick: async () => {
+        try {
+          const res = await usCmd('backupExport');
+          downloadBlob(res.fileName, new Blob([base64ToBytesUi(res.base64)], { type: 'application/zip' }));
+          setBanner(`Backup exportado (${res.count} scripts).`);
+        } catch (e) {
+          setBanner(String(e.message || e), true);
+        }
+        render();
+      },
+    }, icon('archive'), 'Exportar backup'),
     el('button', {
       class: 'btn-secondary',
       onclick: async () => { await refresh(); },

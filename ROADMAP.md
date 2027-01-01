@@ -7,9 +7,9 @@ depurar esses scripts por conversacao, em vez de o usuario codar na mao.
 
 Este arquivo lista apenas o que ainda falta implementar: a Fase 4 (opcional). Fases
 7b, 8 e 9 foram adiadas para `.artifacts/ROADMAP-DEFERRED.md` (talvez algum dia). O
-historico das fases ja concluidas (0, 1, 2, 3, 5, 6, 7, 10, 11, 12, 15, 17, 13.1, 13.2,
-13.3, 14.1, 14.2, 14.3, 16.1 e 16.2), descoberta, fontes e decisoes de produto fica em
-`.artifacts/ROADMAP-IMPLEMENTED.md` (nao versionado). A definicao de arquitetura
+historico das fases ja concluidas (0, 1, 2, 3, 5, 6, 7, 10, 11, 12, 15, 17, 18, 13.1,
+13.2, 13.3, 14.1, 14.2, 14.3, 16.1 e 16.2), descoberta, fontes e decisoes de produto
+fica em `.artifacts/ROADMAP-IMPLEMENTED.md` (nao versionado). A definicao de arquitetura
 vigente esta em `ARCHITECTURE.md`.
 
 ## Sumario das fases pendentes
